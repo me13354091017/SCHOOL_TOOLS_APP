@@ -1,0 +1,1769 @@
+﻿<Window x:Class="SchoolPdf.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:Controls="http://schemas.microsoft.com/netfx/2009/xaml/presentation"
+        xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
+        xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        xmlns:ink="clr-namespace:SchoolPdf.Controls"
+        xmlns:board="clr-namespace:SchoolPdf.Board"
+        xmlns:conv="clr-namespace:SchoolPdf.Converters"
+        Title="{Binding WindowTitle}"
+        PreviewKeyDown="MainWindow_PreviewKeyDown"
+        Width="1000" Height="650"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Resources/app.ico"
+        Background="{DynamicResource AppBackgroundBrush}"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        ui:WindowHelper.SystemBackdropType="Mica"
+        ui:TitleBar.IsBackButtonVisible="False"
+        ui:TitleBar.IsIconVisible="True">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility"/>
+        <conv:BoolToBitmapScalingModeConverter x:Key="ZoomScalingMode"/>
+        <!-- 移动（滚动/缩放）期间的降清晰度缓存：整页按 0.5 倍渲染成位图缓存参与合成，
+             移动时省掉每帧高质量重采样；静止后撤掉缓存自动恢复矢量级高清。 -->
+        <BitmapCache x:Key="MotionDraftBitmapCache" RenderAtScale="0.5" SnapsToDevicePixels="True"/>
+
+        <!-- 轻量图标按钮：Fluent 图标 + 透明圆角悬停，非正经 Fluent 按钮。
+             FontSize 作为图标继承兜底（FluentIcon 为 TextBlock 子类，显式 FontSize 必然生效）。 -->
+        <Style x:Key="IconButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource ToolbarForegroundBrush}"/>
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressedBackgroundBrush}"/>
+                            </Trigger>
+                            <!-- 禁用态灰置：图标内联写死前景色，统一用 Opacity 压暗 -->
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 顶级菜单项（"文件"下拉）：保留 PART_Popup 以展开子菜单，高亮背景 #F6F6F6 -->
+        <Style x:Key="TopMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Grid Height="40" SnapsToDevicePixels="True">
+                            <Border x:Name="Bd" Margin="1" Padding="8,5" CornerRadius="6"
+                                    Background="Transparent">
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                            </Border>
+                            <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom"
+                                   VerticalOffset="16" PopupAnimation="None"
+                                   IsOpen="{TemplateBinding IsSubmenuOpen}" Focusable="False">
+                                <Border x:Name="DropPanel" MinWidth="175" Padding="0,3"
+                                        Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                        CornerRadius="8" SnapsToDevicePixels="True">
+                                    <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                                    <ScrollViewer Margin="4">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSubmenuOpen" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="DropPanel"
+                                                             Storyboard.TargetProperty="(Border.RenderTransform).(TranslateTransform.Y)"
+                                                             From="-90" To="0" Duration="00:00:00.167">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CircleEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 子菜单项：wpfui SubmenuItem 风格（圆角高亮小块 + 图标/文字靠左）
+             字号 14：文件菜单项多、留白大，16 号在 1080p 上显得笨重，缩到 14 更紧凑 -->
+        <Style x:Key="SubMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Bd" Margin="4,1,4,1" Background="Transparent" CornerRadius="4">
+                            <Grid Margin="8,6,8,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter x:Name="Icon" Grid.Column="0" Margin="0,0,6,0"
+                                                  VerticalAlignment="Center" ContentSource="Icon"/>
+                                <ContentPresenter x:Name="Header" Grid.Column="1"
+                                                  ContentSource="Header" RecognizesAccessKey="True"
+                                                  HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                        </Trigger>
+                            <Trigger Property="Icon" Value="{x:Null}">
+                                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 二级菜单父项（"另存为 ▸"）：与 SubMenuItemStyle 同样式，但带右侧弹出层和箭头。
+             WPF 的 MenuItem 只有在模板里放 PART_Popup 才能展开下一级，SubMenuItemStyle 没有 popup，
+             所以另存为这类"分组入口"必须单独一套模板。 -->
+        <Style x:Key="SubMenuGroupStyle" TargetType="MenuItem">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Grid>
+                            <Border x:Name="Bd" Margin="4,1,4,1" Background="Transparent" CornerRadius="4">
+                                <Grid Margin="8,6,8,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ContentPresenter x:Name="Icon" Grid.Column="0" Margin="0,0,6,0"
+                                                      VerticalAlignment="Center" ContentSource="Icon"/>
+                                    <ContentPresenter Grid.Column="1" ContentSource="Header"
+                                                      RecognizesAccessKey="True"
+                                                      HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                    <ic:FluentIcon Grid.Column="2" Icon="ChevronRight" IconVariant="Regular"
+                                                   FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource ToolbarForegroundBrush}"/>
+                                </Grid>
+                            </Border>
+                            <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Right"
+                                   HorizontalOffset="2" VerticalOffset="-6" PopupAnimation="None"
+                                   IsOpen="{TemplateBinding IsSubmenuOpen}" Focusable="False">
+                                <Border MinWidth="200" Padding="0,3"
+                                        Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                        CornerRadius="8" SnapsToDevicePixels="True">
+                                    <ScrollViewer Margin="4">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSubmenuOpen" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 页码输入框：常驻轻量输入框（浅灰描边、居中、无清除按钮/无标题），直接可编辑 -->
+        <Style x:Key="PageNumberBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ToolbarForegroundBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"
+                                          Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PressedBackgroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 页面墨迹层模板（块级懒加载）：只有进入加载窗口的页才实例化这层 InkCanvas； -->
+        <DataTemplate x:Key="PageInkLayerTemplate">
+            <Grid Width="{Binding ContentWidth}" Height="{Binding ContentHeight}" Background="Transparent">
+                <!-- UInk 背景（底色/点阵/网格）与 Media 层：位于 PDF 页面之上、墨迹之下 -->
+                <ink:UInkBackdropLayer BackgroundModel="{Binding Background}"
+                                       MediaItems="{Binding MediaItems}"
+                                       Width="{Binding ContentWidth}"
+                                       Height="{Binding ContentHeight}"
+                                       IsHitTestVisible="False" />
+                <!-- PageInkCanvas = InkCanvas 子类：构造函数内替换为时间笔锋的自定义 DynamicRenderer（该属性为 protected，无法外部替换） -->
+                <ink:PageInkCanvas Strokes="{Binding Strokes}"
+                           Width="{Binding ContentWidth}"
+                           Height="{Binding ContentHeight}"
+                           Background="Transparent"
+                           Cursor="Pen"
+                           Focusable="False"
+                           IsHitTestVisible="{Binding DataContext.InkTool.IsInkMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                           EditingMode="{Binding DataContext.InkTool.EditingMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                           DefaultDrawingAttributes="{Binding DataContext.InkTool.DrawingAttributes, RelativeSource={RelativeSource AncestorType=Window}}"
+                           ForceCursor="{Binding DataContext.InkTool.ForceCursor, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Loaded="InkCanvas_Loaded"
+                           Unloaded="InkCanvas_Unloaded"
+                           StrokeCollected="PageInkCanvas_StrokeCollected"
+                           SelectionChanged="PageInkCanvas_SelectionChanged"
+                           PreviewMouseDown="InkCanvas_PreviewMouseDown"
+                           PreviewMouseUp="InkCanvas_PreviewMouseUp"
+                           StrokeErasing="PageCanvas_StrokeErasing"
+                           TouchUp="InkCanvas_TouchUp"
+                           MouseDown="PageCanvas_ShapeMouseDown"
+                           MouseMove="PageCanvas_ShapeMouseMove"
+                           MouseUp="PageCanvas_ShapeMouseUp"
+                           TouchDown="PageCanvas_ShapeTouchDown"
+                           TouchMove="PageCanvas_ShapeTouchMove"
+                           PreviewTouchUp="PageCanvas_ShapePreviewTouchUp">
+                    <!-- Cursor="Pen" 对齐 ICA：批注显钢笔；ForceCursor 仅"开显示画笔光标 + 批注模式"时强制（关=回到 InkCanvas 默认，即钢笔）；橡皮显示自定义黑板擦光标（UseCustomCursor，宽=EraserSize） -->
+                    <!-- TouchUp 对齐画板 Main_Grid_TouchUp：触摸/手写笔抬手显式提交擦除批处理（提升的 MouseUp 时机不可靠） -->
+                </ink:PageInkCanvas>
+                <!-- UInk 完整级音频/视频：按 Media 框嵌入 MediaElement，音频提供播放按钮 -->
+                <ink:UInkMediaPlaybackLayer MediaItems="{Binding MediaItems}"
+                                            Width="{Binding ContentWidth}"
+                                            Height="{Binding ContentHeight}"
+                                            Panel.ZIndex="5" />
+                <!-- UInk 基础 Shape 叠加层：选择工具下命中对象时支持整体选择/拖动/删除，双击编辑预设参数 -->
+                <ink:UInkShapeLayer Shapes="{Binding Shapes}"
+                                    Page="{Binding}"
+                                    Width="{Binding ContentWidth}"
+                                    Height="{Binding ContentHeight}"
+                                    Panel.ZIndex="10"
+                                    InteractionEnabled="{Binding DataContext.InkTool.IsSelectMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    EditPresetRequested="UInkShapeLayer_EditPresetRequested"
+                                    ObjectsChanged="UInkShapeLayer_ObjectsChanged" />
+                <!-- 选择遮罩（ICA 屏幕批注 MainWindow.xaml L100-113 逐字复制）：
+                     有选区时覆盖页面拦截鼠标/触摸做拖移与双指变换，显隐由代码后置驱动 -->
+                <Grid
+                    Name="GridInkCanvasSelectionCover"
+                    Background="#01FFFFFF"
+                    IsManipulationEnabled="True"
+                    ManipulationCompleted="GridInkCanvasSelectionCover_ManipulationCompleted"
+                    ManipulationDelta="GridInkCanvasSelectionCover_ManipulationDelta"
+                    ManipulationStarting="GridInkCanvasSelectionCover_ManipulationStarting"
+                    MouseDown="GridInkCanvasSelectionCover_MouseDown"
+                    MouseMove="GridInkCanvasSelectionCover_MouseMove"
+                    MouseUp="GridInkCanvasSelectionCover_MouseUp"
+                    Opacity="0.01"
+                    PreviewTouchDown="GridInkCanvasSelectionCover_PreviewTouchDown"
+                    PreviewTouchUp="GridInkCanvasSelectionCover_PreviewTouchUp"
+                    Visibility="Collapsed" />
+            </Grid>
+        </DataTemplate>
+
+        <!-- 未加载页的空占位：尺寸一致，参与布局但不建画布 -->
+        <DataTemplate x:Key="PageInkLayerGhostTemplate">
+            <Border Width="{Binding ContentWidth}" Height="{Binding ContentHeight}" Background="Transparent"/>
+        </DataTemplate>
+
+    </Window.Resources>
+
+    <!-- 打印入口：Ctrl+P / 文件菜单 / 工具栏共用同一预览窗口 -->
+    <Window.CommandBindings>
+        <CommandBinding Command="ApplicationCommands.Print" Executed="PrintCommand_Executed"/>
+    </Window.CommandBindings>
+
+    <!-- 墨迹撤销/重做快捷键：Ctrl+Z 撤销，Ctrl+Y 重做（工具栏仅 4 按钮，重做无按钮） -->
+    <Window.InputBindings>
+        <KeyBinding Command="ApplicationCommands.Print" Key="P" Modifiers="Control"/>
+        <KeyBinding Command="{Binding InkTool.UndoCommand}" Key="Z" Modifiers="Control"/>
+        <KeyBinding Command="{Binding InkTool.RedoCommand}" Key="Y" Modifiers="Control"/>
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- ═══ 顶部工具栏（打开 PDF 且非打开加载中时显示；设置/画板覆盖层滑入期间保持显示，由覆盖层遮盖）═══ -->
+        <Border Grid.Row="0" Background="{DynamicResource ToolbarBackgroundBrush}" BorderBrush="{DynamicResource ToolbarBorderBrush}" BorderThickness="0,0,0,1" Padding="8,6"
+                Visibility="{Binding IsToolbarVisible, Converter={StaticResource BoolToVisibility}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 左：缩略图开关 + 文件菜单 -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource IconButton}" Margin="0,0,0,0" Click="ThumbnailPanelToggle_Click" ToolTip="打开/关闭缩略图">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="List" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Menu VerticalAlignment="Center" Margin="8,0,0,0">
+                        <MenuItem Style="{StaticResource TopMenuItemStyle}">
+                            <MenuItem.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <ic:FluentIcon Icon="Document" IconVariant="Regular" FontSize="20" Foreground="{DynamicResource ToolbarForegroundBrush}"/>
+                                    <TextBlock Text="文件" FontSize="16" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                    <ic:FluentIcon Icon="ChevronDown" IconVariant="Regular" FontSize="14" Foreground="{DynamicResource ToolbarForegroundBrush}"
+                                                   Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </MenuItem.Header>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="打开 PDF" Command="{Binding OpenPdfCommand}">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="DocumentAdd" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="打开视频" Click="OpenVideo_Click">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="VideoClip" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="打开 PPT" Click="OpenPpt_Click">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="SlidePlay" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="保存到原 PDF" Click="SaveAnnotationsToPdf_Click">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="Save" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <!-- 另存为：把所有"另存为…"入口和转换导出收进二级菜单，一级菜单保持短 -->
+                            <MenuItem Style="{StaticResource SubMenuGroupStyle}" Header="另存为">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="SaveCopy" IconVariant="Regular" FontSize="20"/>
+                                </MenuItem.Icon>
+                                <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="PDF（含批注）" Click="SaveAsPdf_Click">
+                                    <MenuItem.Icon>
+                                        <ic:FluentIcon Icon="Save" IconVariant="Regular" FontSize="20"/>
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="Word（每页图片）" Click="SaveAsWord_Click">
+                                    <MenuItem.Icon>
+                                        <ic:FluentIcon Icon="Document" IconVariant="Regular" FontSize="20"/>
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="UInk 墨迹（1.0 / 1.1）" Click="SaveAsUInk_Click">
+                                    <MenuItem.Icon>
+                                        <ic:FluentIcon Icon="DocumentAdd" IconVariant="Regular" FontSize="20"/>
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="UInk 1.1（新标准）" Click="SaveAsUInk11_Click">
+                                    <MenuItem.Icon>
+                                        <ic:FluentIcon Icon="DocumentAdd" IconVariant="Regular" FontSize="20"/>
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <Separator Margin="8,3"/>
+                                <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="转换与导出（OCR / 表格 / Office）" Click="ConvertExport_Click">
+                                    <MenuItem.Icon>
+                                        <ic:FluentIcon Icon="ArrowExport" IconVariant="Regular" FontSize="20"/>
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                            </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="打印（Ctrl+P）" Click="PrintPdf_Click">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="Print" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="打开 UInk（白板）" Click="OpenUInk_Click">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="Document" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="回到主页" Command="{Binding GoHomeCommand}">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="Home" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="打开设置" Command="{Binding OpenSettingsCommand}">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="Settings" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                        </MenuItem>
+                    </Menu>
+                    <Button x:Name="BtnFullScreen" Style="{StaticResource IconButton}" Click="BtnFullScreen_Click" ToolTip="全屏（F11）">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon x:Name="FullScreenIcon" Icon="FullScreenMaximize" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource IconButton}" Click="SaveAnnotationsToPdf_Click" ToolTip="保存到原 PDF">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="Save" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource IconButton}" Click="PrintPdf_Click" ToolTip="打印（Ctrl+P）">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="Print" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+
+                <!-- 中：页码控件（- [页码输入框] / 总页数 +，常驻输入框可直接编辑跳页） -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource IconButton}" Command="{Binding GoToPreviousPageCommand}" ToolTip="上一页">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="ChevronLeft" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <!-- 页码输入框：常驻、居中、宽度随文本自适应（Enter/失焦提交跳页，单击光标跳最右） -->
+                    <TextBox x:Name="PageNumberBox" Style="{StaticResource PageNumberBoxStyle}" Margin="8,0,0,0"
+                             Text="{Binding PageNumberText, UpdateSourceTrigger=PropertyChanged}"
+                             KeyDown="PageNumberBox_KeyDown" LostFocus="PageNumberBox_LostFocus"
+                             PreviewMouseLeftButtonDown="PageNumberBox_PreviewMouseLeftButtonDown"/>
+                    <TextBlock Text="/" FontSize="14" Foreground="{DynamicResource SecondaryForegroundBrush}" VerticalAlignment="Center" Margin="4,0"/>
+                    <TextBlock Text="{Binding NormalPageCount}" FontSize="14" Foreground="{DynamicResource SecondaryForegroundBrush}" VerticalAlignment="Center" Margin="0"/>
+                    <Button Style="{StaticResource IconButton}" Command="{Binding GoToNextPageCommand}" ToolTip="下一页">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="ChevronRight" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+
+                <!-- 右：缩放 -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource IconButton}" Click="ZoomOutButton_Click" ToolTip="缩小">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="Subtract" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource IconButton}" Click="ZoomInButton_Click" ToolTip="放大">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="Add" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource IconButton}" Click="RotateClockwiseButton_Click" ToolTip="顺时针旋转"
+                            IsEnabled="{Binding HasPdf}">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="ArrowRotateClockwise" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource IconButton}" Click="RotateCounterClockwiseButton_Click" ToolTip="逆时针旋转"
+                            IsEnabled="{Binding HasPdf}">
+                        <Grid Width="32" Height="32">
+                            <ic:FluentIcon Icon="ArrowRotateCounterclockwise" IconVariant="Regular" FontSize="24"
+                                           Foreground="{DynamicResource ToolbarForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 内容区：缩略图面板 + 页面（打开 PDF 期间整体 Opacity=0 隐藏，让加载页呈现纯云母） -->
+        <Grid x:Name="ContentAreaGrid" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 缩略图侧栏 -->
+            <Grid Grid.Column="0" ClipToBounds="True"
+                  Visibility="{Binding IsThumbnailPanelVisible, Converter={StaticResource BoolToVisibility}}"
+                  IsVisibleChanged="ThumbnailPanel_IsVisibleChanged">
+                <!-- 整个半透明白色容器（背景+边框+列表）作为滑入动画对象；ClipToBounds 裁剪滑出列宽的部分 -->
+                <Grid x:Name="ThumbnailPanelHost" Width="200" Background="{DynamicResource ThumbnailPanelTranslucentBrush}" RenderTransformOrigin="0,0.5">
+                    <Border BorderBrush="{DynamicResource ToolbarBorderBrush}" BorderThickness="0,0,1,0">
+                        <ListBox x:Name="ThumbnailList"
+                                 Margin="8"
+                                 ItemsSource="{Binding Thumbnails}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Loaded="ThumbnailList_Loaded"
+                                 IsVisibleChanged="ThumbnailList_IsVisibleChanged"
+                                 SizeChanged="ThumbnailList_SizeChanged"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                                 ScrollViewer.CanContentScroll="True"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 VirtualizingPanel.CacheLength="2"
+                                 VirtualizingPanel.CacheLengthUnit="Item"
+                                 VirtualizingPanel.ScrollUnit="Pixel">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <VirtualizingStackPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                    <Setter Property="Padding" Value="0,2"/>
+                                    <Setter Property="Margin" Value="0"/>
+                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <ContentPresenter/>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="Thumbnail_Click" Cursor="Hand" Margin="0,0,0,10"
+                                            HorizontalAlignment="Center"
+                                            Background="Transparent" BorderThickness="0">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRetained}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="4,2">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ItemHoverBackgroundBrush}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <StackPanel>
+                                            <!-- 缩略图位图由渲染层按该页旋转角原生旋转，尺寸即显示槽位（Width/Height），无需视图旋转。
+                                                 Grid 两层：底层白底+图片（Clip 圆角由 SizeChanged 设置），覆盖层蓝框描边在图片之上（子元素会压住 Border 描边，故拆层保证 z 序） -->
+                                            <Grid Width="{Binding Width}" Height="{Binding Height}">
+                                                <Border Padding="0" Background="{DynamicResource CardBackgroundBrush}" CornerRadius="6"
+                                                        SizeChanged="ThumbnailFrame_SizeChanged">
+                                                    <Image Source="{Binding Image}"
+                                                           Width="{Binding Width}"
+                                                           Height="{Binding Height}"
+                                                           Stretch="None"
+                                                           RenderOptions.BitmapScalingMode="{Binding DataContext.IsInteracting, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource ZoomScalingMode}}"/>
+                                                </Border>
+                                                <Border CornerRadius="6">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}"/>
+                                                                    <Setter Property="BorderThickness" Value="2"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock Text="{Binding PageNumber}" FontSize="11" Foreground="{DynamicResource SecondaryForegroundBrush}"
+                                                       HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- 页面区 -->
+            <Grid Grid.Column="1">
+                <!-- PDF 页面（打开后显示）：KillerPDF 式布局——纯 ScrollViewer + 居中页槽（ItemsControl/StackPanel），
+                     逐页 LayoutTransform 缩放 + WidthScale 宽度补偿；无 ListBox 虚拟化（页槽常驻，位图级释放）。
+                     PanningMode=None：内置触摸平移不看手指数（单指会抢书写、换指瞬间质心跳变会跳视图），
+                     平移/缩放/惯性由 MainWindow.xaml.cs 的 PagesControl_Manipulation* 按手指数门控接管。 -->
+                <ScrollViewer x:Name="PagesScrollViewer"
+                              Background="Transparent"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              IsManipulationEnabled="True"
+                              PanningMode="None"
+                              FocusVisualStyle="{x:Null}"
+                              Loaded="PagesControl_Loaded"
+                              SizeChanged="ScrollViewer_SizeChanged"
+                              PreviewMouseWheel="ScrollViewer_PreviewMouseWheel"
+                              ScrollChanged="ScrollViewer_ScrollChanged"
+                              Visibility="{Binding HasPdf, Converter={StaticResource BoolToVisibility}}">
+                    <Border Padding="12" HorizontalAlignment="Center" VerticalAlignment="Top">
+                        <Grid x:Name="PagesScaleRoot" HorizontalAlignment="Center" VerticalAlignment="Top">
+                            <!-- 整层等比缩放（槽位固定）：DisplayScale = 用户缩放 × 宽度适配。
+                                 页面尺寸固定不重建 → 宽度变化无占位闪动 -->
+                            <Grid.LayoutTransform>
+                                <!-- 缩放由代码后置同步写入 ScaleX/ScaleY：不再异步绑定，保证手势每帧“改缩放→量布局→补偿滚动”同帧一致 -->
+                                <ScaleTransform x:Name="PagesScaleTransform"/>
+                            </Grid.LayoutTransform>
+                        <ItemsControl x:Name="PagesItemsControl" ItemsSource="{Binding Pages}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Vertical"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,0,12" HorizontalAlignment="Center"
+                                            Background="{DynamicResource CardBackgroundBrush}"
+                                            BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding UInkIsRetained}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <!-- 外层 = 旋转后的显示槽位（参与布局/滚动前缀和）；PDF 位图由渲染层按该页旋转角原生旋转，
+                                             位图尺寸即槽位尺寸，不会再被裁掉两头。
+                                             墨迹层保持未旋转坐标系，用 RotateTransform 仅做显示旋转（内容尺寸旋转后的包围盒 = 槽位尺寸） -->
+                                        <Grid Width="{Binding Width}" Height="{Binding Height}">
+                                            <Grid.Style>
+                                                <Style TargetType="Grid">
+                                                    <Style.Triggers>
+                                                        <!-- 滚动/缩放进行中：挂低分辨率缓存降清晰度换帧率；静止后撤掉恢复高清 -->
+                                                        <DataTrigger Binding="{Binding IsMotionDraft}" Value="True">
+                                                            <Setter Property="CacheMode" Value="{StaticResource MotionDraftBitmapCache}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Grid.Style>
+                                            <Image Source="{Binding Image}"
+                                                   Width="{Binding Width}"
+                                                   Height="{Binding Height}"
+                                                   Stretch="None"
+                                                   RenderOptions.BitmapScalingMode="{Binding DataContext.IsInteracting, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource ZoomScalingMode}}"/>
+                                            <Grid Width="{Binding ContentWidth}" Height="{Binding ContentHeight}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  RenderTransformOrigin="0.5,0.5">
+                                                <Grid.RenderTransform>
+                                                    <RotateTransform Angle="{Binding Rotation}"/>
+                                                </Grid.RenderTransform>
+                                            <!-- 块级懒加载：只有 IsBlockLoaded 的页才实例化 InkCanvas；
+                                                 远离视口的页只留空占位，滚到附近补建、滚远释放 -->
+                                            <ContentControl Width="{Binding ContentWidth}" Height="{Binding ContentHeight}"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                            Content="{Binding}"
+                                                            Focusable="False" IsTabStop="False">
+                                                <ContentControl.Style>
+                                                    <Style TargetType="ContentControl">
+                                                        <Setter Property="ContentTemplate" Value="{StaticResource PageInkLayerGhostTemplate}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsBlockLoaded}" Value="True">
+                                                                <Setter Property="ContentTemplate" Value="{StaticResource PageInkLayerTemplate}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ContentControl.Style>
+                                            </ContentControl>
+                                        </Grid>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        </Grid>
+                    </Border>
+                </ScrollViewer>
+
+                <!-- UInk 完整级多 Device 副屏表面：与主表面独立显示，不混入主页面 -->
+                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,56,14,0" Width="252" Padding="10,8"
+                        Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1" CornerRadius="8"
+                        Visibility="{Binding HasSecondarySurfaces, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="副屏表面" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <ItemsControl ItemsSource="{Binding SecondarySurfaces}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,8">
+                                        <Viewbox Width="230" Height="130" Stretch="Uniform">
+                                            <ink:UInkSurfaceCanvas Surface="{Binding}"
+                                                                   Width="{Binding Width}"
+                                                                   Height="{Binding Height}"/>
+                                        </Viewbox>
+                                        <TextBlock Text="{Binding WorkspaceName}" FontSize="11"
+                                                   Foreground="{DynamicResource SecondaryForegroundBrush}"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- 标准级 PPT 保留页（pageState=1）：不放进正常页序，单独列出查看 -->
+                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Margin="0,0,14,14" Width="252" Padding="10,8"
+                        Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1" CornerRadius="8"
+                        Visibility="{Binding HasRetainedPages, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="保留页（单独列出）" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <ItemsControl ItemsSource="{Binding RetainedPages}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,8">
+                                        <Viewbox Width="230" Height="130" Stretch="Uniform">
+                                            <ink:UInkSceneCanvas BackgroundModel="{Binding Background}"
+                                                                 Strokes="{Binding Strokes}"
+                                                                 Shapes="{Binding Shapes}"
+                                                                 MediaItems="{Binding MediaItems}"
+                                                                 SceneWidth="{Binding ContentWidth}"
+                                                                 SceneHeight="{Binding ContentHeight}"
+                                                                 Width="{Binding ContentWidth}"
+                                                                 Height="{Binding ContentHeight}"/>
+                                        </Viewbox>
+                                        <TextBlock Text="{Binding UInkSlideWarning}" FontSize="11"
+                                                   Foreground="{DynamicResource SecondaryForegroundBrush}"
+                                                   TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- 空态：欢迎 + 打开PDF/打开设置（未打开时显示） -->
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Orientation="Vertical"
+                            Visibility="{Binding HasPdf, Converter={StaticResource InverseBoolToVisibility}}">
+
+                    <!-- 欢迎语，居中 -->
+                    <TextBlock Text="欢迎"
+                               FontSize="40" FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource ToolbarForegroundBrush}"
+                               Margin="0,0,0,24"/>
+
+                    <!-- 两个正方形按钮：图标在上、文字在下 -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+
+                        <Button Command="{Binding OpenPdfCommand}"
+                                Style="{StaticResource AccentButtonStyle}"
+                                ui:ControlHelper.CornerRadius="8"
+                                Width="150" Height="150"
+                                Padding="0" FontSize="16" Cursor="Hand">
+                            <StackPanel Orientation="Vertical">
+                                <ic:FluentIcon Icon="DocumentAdd" IconVariant="Regular" FontSize="48"
+                                               HorizontalAlignment="Center"/>
+                                <TextBlock Text="打开 PDF" FontSize="16" Margin="0,12,0,0"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Click="OpenVideo_Click"
+                                ui:ControlHelper.CornerRadius="8"
+                                Width="150" Height="150"
+                                Padding="0" FontSize="16" Cursor="Hand"
+                                Margin="16,0,0,0">
+                            <StackPanel Orientation="Vertical">
+                                <ic:FluentIcon Icon="VideoClip" IconVariant="Regular" FontSize="48"
+                                               HorizontalAlignment="Center"/>
+                                <TextBlock Text="打开视频" FontSize="16" Margin="0,12,0,0"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Click="OpenPpt_Click"
+                                ui:ControlHelper.CornerRadius="8"
+                                Width="150" Height="150"
+                                Padding="0" FontSize="16" Cursor="Hand"
+                                Margin="16,0,0,0">
+                            <StackPanel Orientation="Vertical">
+                                <ic:FluentIcon Icon="SlidePlay" IconVariant="Regular" FontSize="48"
+                                               HorizontalAlignment="Center"/>
+                                <TextBlock Text="打开 PPT" FontSize="16" Margin="0,12,0,0"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Command="{Binding OpenSettingsCommand}"
+                                ui:ControlHelper.CornerRadius="8"
+                                Width="150" Height="150"
+                                Padding="0" FontSize="16" Cursor="Hand"
+                                Margin="16,0,0,0">
+                            <StackPanel Orientation="Vertical">
+                                <ic:FluentIcon Icon="Settings" IconVariant="Regular" FontSize="48"
+                                               HorizontalAlignment="Center"/>
+                                <TextBlock Text="打开设置" FontSize="16" Margin="0,12,0,0"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- 设置覆盖层：显隐由 MainWindow 滑入/滑出动画控制 -->
+            </Grid>
+        </Grid>
+
+        <!-- ═══ 视频播放与截图批注工作区 ═══
+             ZIndex 5：盖住 PDF 内容区，但低于 InkBar(10)/选择工具栏(12)/设置(40)/加载页(45)/画板(50) -->
+        <Grid x:Name="VideoWorkspace" Grid.Row="1" Panel.ZIndex="5"
+              Background="{DynamicResource AppBackgroundBrush}"
+              Visibility="{Binding IsVideoWorkspaceVisible, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- 顶部控制栏 -->
+            <Border x:Name="VideoTopBar" Grid.Row="0" Background="{DynamicResource ToolbarBackgroundBrush}"
+                    BorderBrush="{DynamicResource ToolbarBorderBrush}" BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Click="VideoGoHome_Click" Padding="8,6" Margin="0,0,4,0" Cursor="Hand" ToolTip="回到主页">
+                            <ic:FluentIcon Icon="Home" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <Button Click="OpenVideo_Click" Padding="8,6" Cursor="Hand" ToolTip="打开视频">
+                            <ic:FluentIcon Icon="FolderOpen" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- 播放控制（播放模式） -->
+                    <StackPanel x:Name="VideoPlaybackControls" Grid.Column="1" Orientation="Horizontal"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button x:Name="VideoPlayPauseButton" Click="VideoPlayPause_Click" MinWidth="40" Padding="8,5" Cursor="Hand" ToolTip="播放">
+                            <ic:FluentIcon x:Name="VideoPlayPauseIcon" Icon="Play" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <TextBlock x:Name="VideoCurrentTimeText" Text="00:00" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,4,0" FontSize="12"/>
+                        <Slider x:Name="VideoSeekSlider" Width="240" VerticalAlignment="Center"
+                                Minimum="0" Maximum="1" Value="0" IsMoveToPointEnabled="True"
+                                ValueChanged="VideoSeekSlider_ValueChanged"/>
+                        <TextBlock x:Name="VideoDurationText" Text="00:00" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource SecondaryForegroundBrush}" Margin="4,0,0,0" FontSize="12"/>
+                    </StackPanel>
+
+                    <!-- 截图批注控制（批注模式） -->
+                    <StackPanel x:Name="VideoAnnotationControls" Grid.Column="1" Orientation="Horizontal"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Button Click="VideoBackToPlayer_Click" Padding="8,6" Margin="0,0,4,0" Cursor="Hand" ToolTip="返回视频">
+                            <ic:FluentIcon Icon="ArrowLeft" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <Button x:Name="VideoPrevScreenshotButton" Click="VideoPrevScreenshot_Click" Padding="8,6" Cursor="Hand" ToolTip="上一张">
+                            <ic:FluentIcon Icon="ChevronLeft" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <TextBlock x:Name="VideoScreenshotCounterText" Text="0/0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="8,0" FontSize="13"/>
+                        <Button x:Name="VideoNextScreenshotButton" Click="VideoNextScreenshot_Click" Padding="8,6" Cursor="Hand" ToolTip="下一张">
+                            <ic:FluentIcon Icon="ChevronRight" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <Button x:Name="VideoSaveScreenshotButton" Click="VideoSaveScreenshot_Click" Padding="8,6" Margin="6,0,0,0" Cursor="Hand" ToolTip="保存批注截图">
+                            <ic:FluentIcon Icon="SaveImage" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- 右侧：设置 / 文件名 / 截取按钮 / 音量 -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Click="OpenVideoSettings_Click" Padding="8,6" Margin="0,0,6,0"
+                                Cursor="Hand" ToolTip="视频设置">
+                            <ic:FluentIcon Icon="Settings" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <TextBlock x:Name="VideoTitleText" MaxWidth="160" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SecondaryForegroundBrush}" Margin="0,0,10,0" FontSize="12"/>
+                        <Button x:Name="VideoCaptureButton" Click="VideoCapture_Click" Padding="8,6" Margin="0,0,8,0"
+                                Cursor="Hand" ToolTip="截取画面批注">
+                            <ic:FluentIcon Icon="Camera" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <StackPanel x:Name="VideoVolumePanel" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ic:FluentIcon Icon="Speaker2" IconVariant="Regular" FontSize="16" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource SecondaryForegroundBrush}" Margin="0,0,4,0" ToolTip="音量"/>
+                            <Slider x:Name="VideoVolumeSlider" Width="80" VerticalAlignment="Center"
+                                    Minimum="0" Maximum="100" Value="80" ValueChanged="VideoVolumeSlider_ValueChanged"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 视频画面 / 截图批注 -->
+            <Grid Grid.Row="1">
+                <Grid x:Name="VideoPlayerHost" Margin="16">
+                    <Border Background="#FF111111" CornerRadius="8" ClipToBounds="True">
+                        <Grid x:Name="VideoPlayerStage">
+                            <ink:VideoSurface x:Name="VideoSurface" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False"/>
+                            <ic:FluentIcon x:Name="VideoEmptyIcon" Icon="VideoClip" IconVariant="Regular" FontSize="72"
+                                       Foreground="#66FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            <!-- 播放中的实时批注层：与 VideoSurface 绘制的视频等比、同位置；布局缩放与 PDF 页面一致，输入坐标稳定 -->
+                            <Grid x:Name="VideoPlaybackInkHost" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                                <Grid.LayoutTransform>
+                                    <ScaleTransform x:Name="VideoPlaybackScaleTransform" ScaleX="1" ScaleY="1"/>
+                                </Grid.LayoutTransform>
+                                <ink:PageInkCanvas x:Name="VideoPlaybackInkCanvas"
+                                                   Strokes="{Binding Strokes}"
+                                                   Background="Transparent"
+                                                   Cursor="Pen"
+                                                   Focusable="False"
+                                                   IsHitTestVisible="{Binding DataContext.InkTool.IsInkMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   EditingMode="{Binding DataContext.InkTool.EditingMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   DefaultDrawingAttributes="{Binding DataContext.InkTool.DrawingAttributes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   ForceCursor="{Binding DataContext.InkTool.ForceCursor, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   DataContextChanged="PageInkCanvas_DataContextChanged"
+                                                   Loaded="InkCanvas_Loaded"
+                                                   Unloaded="InkCanvas_Unloaded"
+                                                   StrokeCollected="PageInkCanvas_StrokeCollected"
+                                                   SelectionChanged="PageInkCanvas_SelectionChanged"
+                                                   PreviewMouseDown="InkCanvas_PreviewMouseDown"
+                                                   PreviewMouseUp="InkCanvas_PreviewMouseUp"
+                                                   StrokeErasing="PageCanvas_StrokeErasing"
+                                                   TouchUp="InkCanvas_TouchUp"
+                                                   MouseDown="PageCanvas_ShapeMouseDown"
+                                                   MouseMove="PageCanvas_ShapeMouseMove"
+                                                   MouseUp="PageCanvas_ShapeMouseUp"
+                                                   TouchDown="PageCanvas_ShapeTouchDown"
+                                                   TouchMove="PageCanvas_ShapeTouchMove"
+                                                   PreviewTouchUp="PageCanvas_ShapePreviewTouchUp"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <Grid x:Name="VideoAnnotationHost" Margin="16" Visibility="Collapsed">
+                    <!-- 用 LayoutTransform 按显示区域缩放 1920×1080 原尺寸批注面（与 PDF 页面缩放同款），
+                         避免 Viewbox 变换下 InkCanvas/时间笔锋输入坐标异常导致无法落笔 -->
+                    <Grid x:Name="VideoAnnotationScaleHost" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Grid.LayoutTransform>
+                            <ScaleTransform x:Name="VideoAnnotationScaleTransform" ScaleX="1" ScaleY="1"/>
+                        </Grid.LayoutTransform>
+                        <Grid x:Name="VideoAnnotationSurface"
+                              Width="{Binding CurrentVideoScreenshot.ContentWidth}"
+                              Height="{Binding CurrentVideoScreenshot.ContentHeight}"
+                              Background="Black">
+                            <Image Source="{Binding CurrentVideoScreenshot.Image}"
+                                   Width="{Binding CurrentVideoScreenshot.ContentWidth}"
+                                   Height="{Binding CurrentVideoScreenshot.ContentHeight}"
+                                   Stretch="Fill" IsHitTestVisible="False"
+                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <ink:PageInkCanvas x:Name="VideoInkCanvas"
+                                               Strokes="{Binding Strokes}"
+                                               Width="{Binding ContentWidth}"
+                                               Height="{Binding ContentHeight}"
+                                               Background="Transparent"
+                                               Cursor="Pen"
+                                               Focusable="False"
+                                               IsHitTestVisible="{Binding DataContext.InkTool.IsInkMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               EditingMode="{Binding DataContext.InkTool.EditingMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               DefaultDrawingAttributes="{Binding DataContext.InkTool.DrawingAttributes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               ForceCursor="{Binding DataContext.InkTool.ForceCursor, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               DataContextChanged="PageInkCanvas_DataContextChanged"
+                                               Loaded="InkCanvas_Loaded"
+                                               Unloaded="InkCanvas_Unloaded"
+                                               StrokeCollected="PageInkCanvas_StrokeCollected"
+                                               SelectionChanged="PageInkCanvas_SelectionChanged"
+                                               PreviewMouseDown="InkCanvas_PreviewMouseDown"
+                                               PreviewMouseUp="InkCanvas_PreviewMouseUp"
+                                               StrokeErasing="PageCanvas_StrokeErasing"
+                                               TouchUp="InkCanvas_TouchUp"
+                                               MouseDown="PageCanvas_ShapeMouseDown"
+                                               MouseMove="PageCanvas_ShapeMouseMove"
+                                               MouseUp="PageCanvas_ShapeMouseUp"
+                                               TouchDown="PageCanvas_ShapeTouchDown"
+                                               TouchMove="PageCanvas_ShapeTouchMove"
+                                               PreviewTouchUp="PageCanvas_ShapePreviewTouchUp"/>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- ═══ PPT 放映与批注工作区 ═══
+             ZIndex 5：盖住 PDF 内容区，但低于 InkBar(10)/选择工具栏(12)/设置(40)/加载页(45)/画板(50) -->
+        <Grid x:Name="PptWorkspace" Grid.Row="1" Panel.ZIndex="5"
+              Background="{DynamicResource AppBackgroundBrush}"
+              Visibility="{Binding IsPptWorkspaceVisible, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- 顶部控制栏 -->
+            <Border x:Name="PptTopBar" Grid.Row="0" Background="{DynamicResource ToolbarBackgroundBrush}"
+                    BorderBrush="{DynamicResource ToolbarBorderBrush}" BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Click="PptGoHome_Click" Padding="8,6" Margin="0,0,4,0" Cursor="Hand" ToolTip="回到主页">
+                            <ic:FluentIcon Icon="Home" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <Button Click="OpenPpt_Click" Padding="8,6" Cursor="Hand" ToolTip="打开其他 PPT">
+                            <ic:FluentIcon Icon="FolderOpen" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button x:Name="PptPrevButton" Click="PptPrev_Click" Padding="8,6" Cursor="Hand" ToolTip="上一页">
+                            <ic:FluentIcon Icon="ChevronLeft" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <Button x:Name="PptPageCounterButton" Click="PptPageCounter_Click" Padding="6,4" Margin="4,0"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="点击查看 PPT 预览">
+                            <TextBlock x:Name="PptPageCounterText" Text="0/0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ToolbarForegroundBrush}" FontSize="13"/>
+                        </Button>
+                        <Button x:Name="PptNextButton" Click="PptNext_Click" Padding="8,6" Cursor="Hand" ToolTip="下一页">
+                            <ic:FluentIcon Icon="ChevronRight" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <Button x:Name="PptMediaButton" Click="PptMedia_Click" Padding="8,6" Margin="8,0,0,0"
+                                Cursor="Hand" Visibility="Collapsed" ToolTip="播放/暂停视频">
+                            <ic:FluentIcon x:Name="PptMediaIcon" Icon="Play" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <Button x:Name="PptFullscreenButton" Click="PptFullscreen_Click" Padding="8,6" Margin="8,0,0,0"
+                                Cursor="Hand" ToolTip="全屏放映（F5）">
+                            <ic:FluentIcon x:Name="PptFullscreenIcon" Icon="FullScreenMaximize" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Click="OpenPptSettings_Click" Padding="8,6" Margin="0,0,6,0"
+                                Cursor="Hand" ToolTip="PPT 设置">
+                            <ic:FluentIcon Icon="Settings" IconVariant="Regular" FontSize="18"/>
+                        </Button>
+                        <TextBlock x:Name="PptTitleText" MaxWidth="240" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SecondaryForegroundBrush}" FontSize="12"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 幻灯片画面 / 批注 / 空态 / 渲染进度 -->
+            <Grid Grid.Row="1">
+                <Grid x:Name="PptSlideHost" Visibility="Collapsed">
+                    <Border x:Name="PptSlideBorder" Background="#FF111111" CornerRadius="8" ClipToBounds="True" Margin="16">
+                        <Grid x:Name="PptAnnotationHost" Margin="0">
+                            <!-- 与 PDF/视频批注同款 LayoutTransform 缩放，输入坐标稳定，支持底部浮动栏书写/擦除/形状/选择 -->
+                            <Grid x:Name="PptAnnotationScaleHost" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid.LayoutTransform>
+                                    <ScaleTransform x:Name="PptAnnotationScaleTransform" ScaleX="1" ScaleY="1"/>
+                                </Grid.LayoutTransform>
+                                <Grid x:Name="PptSlideSurface"
+                                      Width="{Binding CurrentPptSlide.ContentWidth}"
+                                      Height="{Binding CurrentPptSlide.ContentHeight}"
+                                      Background="Black">
+                                    <Image Source="{Binding CurrentPptSlide.Image}"
+                                           Width="{Binding CurrentPptSlide.ContentWidth}"
+                                           Height="{Binding CurrentPptSlide.ContentHeight}"
+                                           Stretch="Fill" IsHitTestVisible="False"
+                                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <!-- 动画对象独立透明图层 + 内嵌视频播放层（位于静态背景与墨迹之间，不拦截批注输入） -->
+                                    <Canvas x:Name="PptAnimationLayer"
+                                            Width="{Binding CurrentPptSlide.ContentWidth}"
+                                            Height="{Binding CurrentPptSlide.ContentHeight}"
+                                            ClipToBounds="True"
+                                            IsHitTestVisible="False"/>
+                                    <ink:PageInkCanvas x:Name="PptInkCanvas"
+                                                       Strokes="{Binding Strokes}"
+                                                       Width="{Binding ContentWidth}"
+                                                       Height="{Binding ContentHeight}"
+                                                       Background="Transparent"
+                                                       Cursor="Pen"
+                                                       Focusable="False"
+                                                       IsHitTestVisible="{Binding DataContext.InkTool.IsInkMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       EditingMode="{Binding DataContext.InkTool.EditingMode, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       DefaultDrawingAttributes="{Binding DataContext.InkTool.DrawingAttributes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       ForceCursor="{Binding DataContext.InkTool.ForceCursor, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       DataContextChanged="PageInkCanvas_DataContextChanged"
+                                                       Loaded="InkCanvas_Loaded"
+                                                       Unloaded="InkCanvas_Unloaded"
+                                                       StrokeCollected="PageInkCanvas_StrokeCollected"
+                                                       SelectionChanged="PageInkCanvas_SelectionChanged"
+                                                       PreviewMouseDown="InkCanvas_PreviewMouseDown"
+                                                       PreviewMouseUp="InkCanvas_PreviewMouseUp"
+                                                       StrokeErasing="PageCanvas_StrokeErasing"
+                                                       TouchUp="InkCanvas_TouchUp"
+                                                       MouseDown="PageCanvas_ShapeMouseDown"
+                                                       MouseMove="PageCanvas_ShapeMouseMove"
+                                                       MouseUp="PageCanvas_ShapeMouseUp"
+                                                       TouchDown="PageCanvas_ShapeTouchDown"
+                                                       TouchMove="PageCanvas_ShapeTouchMove"
+                                                       PreviewTouchUp="PageCanvas_ShapePreviewTouchUp"/>
+                                </Grid>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <StackPanel x:Name="PptEmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <ic:FluentIcon Icon="SlidePlay" IconVariant="Regular" FontSize="64"
+                                   HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryForegroundBrush}"/>
+                    <TextBlock x:Name="PptEmptyHintText" Text="选择 PPTX 文件开始放映" FontSize="16" Margin="0,12,0,0"
+                               HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryForegroundBrush}"/>
+                </StackPanel>
+
+                <StackPanel x:Name="PptLoadingPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                    <ui:ProgressRing IsActive="True" IsIndeterminate="True" Width="48" Height="48" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="PptLoadingText" Text="正在渲染 PPT…" FontSize="15" Margin="0,12,0,0"
+                               HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryForegroundBrush}"/>
+                </StackPanel>
+
+                <!-- 下方翻页按钮：上一页 / 页码（点击打开 PPT 预览） / 下一页；位于浮动批注栏正上方 -->
+                <Border x:Name="PptBottomNavBar" Panel.ZIndex="20"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,60"
+                        Background="{DynamicResource FloatBarBackground}"
+                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="4,2"
+                        Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="PptBottomPrevButton" Width="40" Height="36" Padding="0"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="上一页"
+                                Click="PptPrev_Click">
+                            <ic:FluentIcon Icon="ChevronLeft" IconVariant="Regular" FontSize="20"
+                                           Foreground="{DynamicResource FloatBarForeground}"/>
+                        </Button>
+                        <Button x:Name="PptBottomPageButton" MinWidth="86" Height="36" Padding="10,0"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                ToolTip="点击查看 PPT 预览" Click="PptPageCounter_Click">
+                            <TextBlock x:Name="PptBottomPageText" Text="0/0" FontSize="14"
+                                       Foreground="{DynamicResource FloatBarForeground}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Button>
+                        <Button x:Name="PptBottomNextButton" Width="40" Height="36" Padding="0"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="下一页"
+                                Click="PptNext_Click">
+                            <ic:FluentIcon Icon="ChevronRight" IconVariant="Regular" FontSize="20"
+                                           Foreground="{DynamicResource FloatBarForeground}"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- 加载页：打开 PDF 期间全透明呈现纯云母（Transparent 背景仍拦截输入；
+             下方内容由 ApplyOpeningBackdrop 置 Opacity=0 隐藏，绝不透出欢迎页/旧 PDF）；
+             ZIndex 45 = 低于画板(50)、高于设置(40) -->
+        <Grid Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="45"
+              Background="Transparent"
+              Visibility="{Binding IsOpeningPdf, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ui:ProgressRing IsActive="True" IsIndeterminate="True"
+                                 Width="64" Height="64" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding OpenProgressText}" FontSize="18"
+                           Foreground="{DynamicResource SecondaryForegroundBrush}"
+                           Margin="0,16,0,0" HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- 设置覆盖层：外层 Grid 跨 Row0+Row1（含顶栏区域），ZIndex 低于画板(50)高于内容/墨迹栏(10)，
+             顶栏始终位于面板下方（不随设置开关隐藏），滑入/滑出均由面板逐渐遮盖/露出顶栏 -->
+        <ink:SettingsView x:Name="SettingsView" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="40"
+                          DataContext="{Binding}"
+                          Visibility="Collapsed"/>
+
+        <!-- 墨迹浮动栏：宿主铺满整窗（跨 Row0+Row1），内部 Viewbox 位置由代码按缩放/边距设置计算 Margin 驱动 -->
+        <ink:InkToolBar x:Name="InkBar" Grid.Row="0" Grid.RowSpan="2"
+                        Panel.ZIndex="10"
+                        Visibility="{Binding IsInkBarVisible, Converter={StaticResource BoolToVisibility}}"/>
+
+        <!-- PPT 幻灯片预览：右侧缩略图栏（对齐黑板页码预览），点击缩略图跳页；ZIndex 30 位于浮动批注栏之上、设置/画板之下 -->
+        <Grid x:Name="PptPreviewOverlay" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="30"
+              Background="#33000000" Visibility="Collapsed"
+              MouseLeftButtonDown="PptPreviewOverlay_MouseLeftButtonDown">
+            <Border Width="216" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Background="{DynamicResource ThumbnailPanelTranslucentBrush}"
+                    BorderBrush="{DynamicResource ToolbarBorderBrush}" BorderThickness="1,0,0,0"
+                    MouseLeftButtonDown="PptPreviewPanel_MouseLeftButtonDown">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,4,0,8">
+                        <Button DockPanel.Dock="Right" Padding="6,2" BorderThickness="0"
+                                Foreground="{DynamicResource ToolbarForegroundBrush}" Background="Transparent"
+                                FontSize="11" Content="关闭" Click="PptPreviewClose_Click"/>
+                        <TextBlock x:Name="PptPreviewTitle" VerticalAlignment="Center" FontSize="12"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}"
+                                   Text="PPT 预览" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <WrapPanel x:Name="PptPreviewWrapPanel" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 选择浮动工具栏（ICA 屏幕批注 MainWindow.xaml L114-612 逐字复制）：
+             窗口级承载（不进页面模板）——页面 Grid 处于 DisplayScale 缩放层内，页内放置会随缩放变形；
+             窗口级尺寸恒定，与 ICA 观感一致。显隐与 Margin 由代码后置按选区驱动，仅作用于有选区的那一页 -->
+        <Border x:Name="BorderStrokeSelectionControl"
+                Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="12"
+                Height="80"
+                Margin="0,65,0,0"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Background="{DynamicResource FloatBarBackground}"
+                BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="5"
+                Visibility="Collapsed">
+                <Viewbox>
+                    <ikw:SimpleStackPanel Height="80" Orientation="Horizontal" Spacing="6">
+                        <ikw:SimpleStackPanel Margin="4,0,0,0" VerticalAlignment="Center" Spacing="2">
+                            <Border CornerRadius="5">
+                                <ToggleButton x:Name="ToggleButtonStrokeSelectionClone"
+                                    Width="90"
+                                    Height="35"
+                                    Padding="0"
+                                    Background="{DynamicResource FloatBarBackground}"
+                                    Checked="BorderStrokeSelectionClone_Click"
+                                    IsChecked="False"
+                                    Unchecked="BorderStrokeSelectionClone_Click">
+                                    <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                                        <ui:FontIcon x:Name="IconStrokeSelectionClone"
+                                            Width="18"
+                                            Height="18"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xe8c8;" />
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{Binding ElementName=IconStrokeSelectionClone, Path=Foreground}" Text="克隆模式" />
+                                    </ikw:SimpleStackPanel>
+                                </ToggleButton>
+                            </Border>
+                            <Button
+                                Width="90"
+                                Height="35"
+                                Padding="0"
+                                Background="{DynamicResource FloatBarBackground}"
+                                Click="BorderStrokeSelectionCloneToBoardOrNewPage_Click">
+                                <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                                    <ui:FontIcon
+                                        Width="18"
+                                        Height="18"
+                                        FontFamily="{StaticResource FluentIconFontFamily}"
+                                        FontSize="16"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Glyph="&#xf413;" />
+                                    <TextBlock x:Name="TextSelectionCloneToNewBoard"
+                                        VerticalAlignment="Center"
+                                        FontSize="14"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Text="衍至画板" />
+                                </ikw:SimpleStackPanel>
+                            </Button>
+                        </ikw:SimpleStackPanel>
+                        <ikw:SimpleStackPanel VerticalAlignment="Center" Spacing="4">
+                            <Border Height="33" Padding="5,0" Background="{DynamicResource FloatBarBackground}" CornerRadius="3">
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="1.5">
+                                    <ui:FontIcon
+                                        Width="18"
+                                        Height="18"
+                                        FontFamily="{StaticResource FluentIconFontFamily}"
+                                        FontSize="14"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Glyph="&#xe7ad;">
+                                        <ui:FontIcon.RenderTransformOrigin>
+                                            <Point X="0.5" Y="0.5" />
+                                        </ui:FontIcon.RenderTransformOrigin>
+                                        <ui:FontIcon.RenderTransform>
+                                            <TransformGroup>
+                                                <RotateTransform Angle="90" />
+                                                <ScaleTransform ScaleX="1" ScaleY="-1" />
+                                            </TransformGroup>
+                                        </ui:FontIcon.RenderTransform>
+                                    </ui:FontIcon>
+                                    <TextBlock
+                                        Margin="0,0,2,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="14"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Text="逆旋" />
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnAnticlockwiseRotate15_Click">
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="15°" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnAnticlockwiseRotate45_Click">
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="45°" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnAnticlockwiseRotate90_Click">
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="90°" />
+                                    </Button>
+                                </ikw:SimpleStackPanel>
+                            </Border>
+                            <Border Height="33" Padding="5,0" Background="{DynamicResource FloatBarBackground}" CornerRadius="3">
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="1.5">
+                                    <ui:FontIcon
+                                        Width="18"
+                                        Height="18"
+                                        FontFamily="{StaticResource FluentIconFontFamily}"
+                                        FontSize="14"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Glyph="&#xe7ad;">
+                                        <ui:FontIcon.RenderTransformOrigin>
+                                            <Point X="0.5" Y="0.5" />
+                                        </ui:FontIcon.RenderTransformOrigin>
+                                        <ui:FontIcon.RenderTransform>
+                                            <RotateTransform Angle="-90" />
+                                        </ui:FontIcon.RenderTransform>
+                                    </ui:FontIcon>
+                                    <TextBlock
+                                        Margin="0,0,2,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="14"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Text="顺旋" />
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnClockwiseRotate15_Click">
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="15°" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnClockwiseRotate45_Click">
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="45°" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnClockwiseRotate90_Click">
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="90°" />
+                                    </Button>
+                                </ikw:SimpleStackPanel>
+                            </Border>
+                        </ikw:SimpleStackPanel>
+                        <ikw:SimpleStackPanel VerticalAlignment="Center" Spacing="2">
+                            <Button
+                                Width="90"
+                                Height="35"
+                                Padding="0"
+                                Background="{DynamicResource FloatBarBackground}"
+                                Click="BtnFlipHorizontal_Click">
+                                <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                                    <ikw:SimpleStackPanel Width="18" Height="18" Orientation="Vertical">
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xe71a;" />
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            Margin="0,-18,-1,0"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xf464;" />
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            Margin="0,-17,0,0"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xe80c;">
+                                            <ui:FontIcon.RenderTransformOrigin>
+                                                <Point X="0.5" Y="0.5" />
+                                            </ui:FontIcon.RenderTransformOrigin>
+                                            <ui:FontIcon.RenderTransform>
+                                                <TransformGroup>
+                                                    <RotateTransform Angle="90" />
+                                                    <ScaleTransform ScaleX="-1" ScaleY="-1" />
+                                                </TransformGroup>
+                                            </ui:FontIcon.RenderTransform>
+                                        </ui:FontIcon>
+                                    </ikw:SimpleStackPanel>
+                                    <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="水平翻转" />
+                                </ikw:SimpleStackPanel>
+                            </Button>
+                            <Button
+                                Width="90"
+                                Height="35"
+                                Padding="0"
+                                Background="{DynamicResource FloatBarBackground}"
+                                Click="BtnFlipVertical_Click">
+                                <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                                    <ikw:SimpleStackPanel Width="18" Height="18" Orientation="Vertical">
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xe71a;" />
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            Margin="0,-19,0,0"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xf464;">
+                                            <ui:FontIcon.RenderTransformOrigin>
+                                                <Point X="0.5" Y="0.5" />
+                                            </ui:FontIcon.RenderTransformOrigin>
+                                            <ui:FontIcon.RenderTransform>
+                                                <TransformGroup>
+                                                    <RotateTransform Angle="90" />
+                                                    <ScaleTransform ScaleX="-1" ScaleY="-1" />
+                                                </TransformGroup>
+                                            </ui:FontIcon.RenderTransform>
+                                        </ui:FontIcon>
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            Margin="0,-18,0,0"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xe80c;" />
+                                    </ikw:SimpleStackPanel>
+                                    <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="竖直翻转" />
+                                </ikw:SimpleStackPanel>
+                            </Button>
+                        </ikw:SimpleStackPanel>
+                        <ikw:SimpleStackPanel Margin="0,0,4,0" VerticalAlignment="Center" Spacing="4">
+                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Width="155"
+                                    Height="33"
+                                    Padding="5,0"
+                                    HorizontalAlignment="Left"
+                                    Background="{DynamicResource FloatBarBackground}"
+                                    CornerRadius="3">
+                                    <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="1.5">
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="14"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xe70f;" />
+                                        <TextBlock
+                                            Margin="0,0,2,0"
+                                            VerticalAlignment="Center"
+                                            FontSize="14"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Text="粗细" />
+                                        <Button
+                                            Width="30"
+                                            Height="30"
+                                            Padding="0"
+                                            Background="{DynamicResource FloatBarBackground}"
+                                            Click="GridPenWidthIncrease_Click">
+                                            <ui:FontIcon
+                                                Width="18"
+                                                Height="18"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="12"
+                                                Foreground="{DynamicResource FloatBarForeground}"
+                                                Glyph="&#xe948;" />
+                                        </Button>
+                                        <Button
+                                            Width="30"
+                                            Height="30"
+                                            Padding="0"
+                                            Background="{DynamicResource FloatBarBackground}"
+                                            Click="GridPenWidthDecrease_Click">
+                                            <ui:FontIcon
+                                                Width="18"
+                                                Height="18"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="12"
+                                                Foreground="{DynamicResource FloatBarForeground}"
+                                                Glyph="&#xe949;" />
+                                        </Button>
+                                        <Button
+                                            Width="30"
+                                            Height="30"
+                                            Padding="0"
+                                            Background="{DynamicResource FloatBarBackground}"
+                                            Click="GridPenWidthRestore_Click">
+                                            <ui:FontIcon
+                                                Width="18"
+                                                Height="18"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="12"
+                                                Foreground="{DynamicResource FloatBarForeground}"
+                                                Glyph="&#xe72c;" />
+                                        </Button>
+                                    </ikw:SimpleStackPanel>
+                                </Border>
+                                <Button
+                                    Width="90"
+                                    Height="35"
+                                    Padding="0"
+                                    Background="{DynamicResource FloatBarBackground}"
+                                    Click="BtnStrokeSelectionSaveToImage_Click">
+                                    <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xee71;" />
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="存为图片" />
+                                    </ikw:SimpleStackPanel>
+                                </Button>
+                                <Button
+                                    Width="90"
+                                    Height="35"
+                                    Padding="0"
+                                    Background="{DynamicResource FloatBarBackground}"
+                                    Click="BorderStrokeSelectionDelete_Click">
+                                    <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                                        <ui:FontIcon
+                                            Width="18"
+                                            Height="18"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarForeground}"
+                                            Glyph="&#xe74d;" />
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="删除" />
+                                    </ikw:SimpleStackPanel>
+                                </Button>
+                            </ikw:SimpleStackPanel>
+                            <Border Height="33" Padding="5,0" Background="{DynamicResource FloatBarBackground}" CornerRadius="3">
+                                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="1.5">
+                                    <ui:FontIcon
+                                        Width="18"
+                                        Height="18"
+                                        FontFamily="{StaticResource FluentIconFontFamily}"
+                                        FontSize="14"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Glyph="&#xe790;" />
+                                    <TextBlock
+                                        Margin="0,0,2,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="14"
+                                        Foreground="{DynamicResource FloatBarForeground}"
+                                        Text="颜色" />
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorBlack_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="Black"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorWhite_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="White"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorRed_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="#dc2626"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorOrange_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="#ea580c"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorYellow_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="#eab308"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorGreen_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="#16a34a"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorTeal_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="#0d9488"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorBlue_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="#2563eb"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Background="{DynamicResource FloatBarBackground}"
+                                        Click="BtnColorPink_Click">
+                                        <Border
+                                            Width="16"
+                                            Height="16"
+                                            Background="#c72ec7"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1.5"
+                                            CornerRadius="100" />
+                                    </Button>
+                                </ikw:SimpleStackPanel>
+                            </Border>
+                        </ikw:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
+                </Viewbox>
+        </Border>
+
+        <!-- 画板（移植 Ink-Canvas-Artistry 4.9.4）：顶到标题栏，覆盖顶部工具栏与内容区；
+             进入画板模式后墨迹栏被覆盖不可见；退出后还原 -->
+        <board:BoardView x:Name="Board" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="50" Visibility="Collapsed"/>
+
+        <!-- 浮动通知容器（IUWM InfoBar）：中下侧悬浮于内容之上，长按保持选中图形等提示用；
+             通知项由代码后置创建（ShowFloatingTip），新通知插到最上（旧通知下方堆叠），3 秒滑动消失 -->
+        <StackPanel
+            x:Name="FloatingTipPanel"
+            Grid.Row="0" Grid.RowSpan="2"
+            Panel.ZIndex="60"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            Margin="0,0,0,64" />
+    </Grid>
+</Window>

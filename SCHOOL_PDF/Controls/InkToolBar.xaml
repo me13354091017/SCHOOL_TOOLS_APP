@@ -1,0 +1,1564 @@
+﻿<UserControl x:Class="SchoolPdf.Controls.InkToolBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:Controls="http://schemas.microsoft.com/netfx/2009/xaml/presentation"
+             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+             xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
+             xmlns:c="clr-namespace:SchoolPdf.Controls">
+        <UserControl.Resources>
+        <!-- 显式 ResourceDictionary：合并形状图标字典 + 保留本地键 -->
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- 形状面板图标（DrawShapeImageSource.*）：与画板同字典 -->
+                <ResourceDictionary Source="pack://application:,,,/Board/Resources/DrawShapeImageDictionary.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="PaletteBoolToVisibility" />
+            <ui:ElementTheme x:Key="FloatTheme">Light</ui:ElementTheme>
+            <ui:ElementTheme x:Key="BoardTheme">Light</ui:ElementTheme>
+            <!-- FloatBar*/BoardBar* 画刷已迁至 App 级 Theme/Light.xaml 与 Theme/Dark.xaml（ThemeService 切换），此处不再本地定义 -->
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid>
+        <Viewbox
+            Name="ViewboxFloatingBar"
+            Height="36"
+            Margin="100,0,-2000,-200"
+            HorizontalAlignment="Left" VerticalAlignment="Top">
+            <Viewbox.LayoutTransform>
+                <ScaleTransform x:Name="ViewboxFloatingBarScaleTransform" ScaleX="1" ScaleY="1" />
+            </Viewbox.LayoutTransform>
+            <Viewbox.RenderTransform>
+                <TranslateTransform x:Name="FloatingBarSlideTransform" X="0" Y="0" />
+            </Viewbox.RenderTransform>
+            <ikw:SimpleStackPanel Orientation="Horizontal" Background="Transparent">
+
+                <ikw:SimpleStackPanel.Resources>
+                    <!--  定义 SolidColorBrush 资源  -->
+                    <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundKey}" Color="{DynamicResource FloatBarButtonBackgroundKey}" />
+                    <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPointerOverKey}" Color="{DynamicResource FloatBarButtonBackgroundPointerOverKey}" />
+                    <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundPressedKey}" Color="{DynamicResource FloatBarButtonButtonBackgroundPressedKey}" />
+                    <!--  定义按钮样式  -->
+                    <Style x:Key="FloatBarButtonStyle" TargetType="Button">
+                        <Setter Property="Background" Value="{StaticResource {x:Static ui:ThemeKeys.ButtonBackgroundKey}}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource {x:Static ui:ThemeKeys.ButtonBackgroundPointerOverKey}}" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource {x:Static ui:ThemeKeys.ButtonBackgroundPressedKey}}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ikw:SimpleStackPanel.Resources>
+                <Border
+                    Name="BorderFloatingBarMainControls"
+                    Height="36"
+                    Margin="2,0,0,0"
+                    Padding="1"
+                    Background="{DynamicResource FloatBarBackground}"
+                    BorderThickness="0"
+                    CornerRadius="5"
+                    MouseLeftButtonDown="BorderFloatingBarMainControls_MouseLeftButtonDown"
+                    MouseLeave="BorderFloatingBarMainControls_MouseLeave"
+                    Visibility="Visible">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="8" Opacity="0.30" ShadowDepth="3" Direction="270" />
+                    </Border.Effect>
+                    <ikw:SimpleStackPanel Name="StackPanelFloatingBar" Orientation="Horizontal">
+                        <Button x:Name="BtnMouse"
+                            Width="30"
+                            Height="32"
+                            Padding="0"
+                            BorderThickness="0"
+                            Click="CursorIcon_Click"
+                            MouseEnter="ToolButton_MouseEnter" MouseLeave="ToolButton_MouseLeave">
+                            <Border x:Name="MouseCheckBorder" Width="30" Height="32"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                CornerRadius="5" Background="Transparent" Opacity="1">
+                                <Grid>
+                                    <Border x:Name="MouseHoverOverlay" Background="Transparent" Visibility="Collapsed" CornerRadius="5" />
+                                    <ikw:SimpleStackPanel Name="Mouse_Icon" Width="28" HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                        <ui:FontIcon x:Name="Icon_Mouse"
+                                                Width="30"
+                                                Height="22"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="16"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Glyph="&#xe8b0;" />
+                                        <TextBlock x:Name="FloatBarSelectIconTextBlock"
+                                            Visibility="Collapsed"
+                                            Margin="1,-1,0,0"
+                                            FontSize="8"
+                                            Foreground="{DynamicResource FloatBarIconForeground}"
+                                            Text="鼠标"
+                                            TextAlignment="Center" />
+                                    </ikw:SimpleStackPanel>
+                                    <Border x:Name="MouseAccentPill" Width="13" Height="3" CornerRadius="1.5"
+                                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                        Background="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" Visibility="Collapsed" />
+                                </Grid>
+                            </Border>
+                        </Button>
+                        <Button x:Name="BtnPen"
+                            Width="30"
+                            Height="32"
+                            Margin="2,0,0,0"
+                            Padding="0"
+                            BorderThickness="0"
+                            Click="PenIcon_Click"
+                            MouseEnter="ToolButton_MouseEnter" MouseLeave="ToolButton_MouseLeave">
+                            <Border x:Name="PenCheckBorder" Width="30" Height="32"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                CornerRadius="5" Background="Transparent" Opacity="1">
+                                <Grid>
+                                    <Border x:Name="PenHoverOverlay" Background="Transparent" Visibility="Collapsed" CornerRadius="5" />
+                                    <ikw:SimpleStackPanel
+                                        Name="Pen_Icon"
+                                        Width="30"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Background="Transparent"
+                                        Orientation="Vertical">
+                                        <ui:FontIcon x:Name="Icon_Pen"
+                                            Width="30"
+                                            Height="22"
+                                            FontFamily="{StaticResource FluentIconFontFamily}"
+                                            FontSize="16"
+                                            Foreground="{DynamicResource FloatBarIconForeground}"
+                                            Glyph="&#xee56;" />
+                                        <TextBlock
+                                            Margin="1,-1,0,0"
+                                            FontSize="8"
+                                            Foreground="{DynamicResource FloatBarIconForeground}"
+                                            Text="墨迹"
+                                            TextAlignment="Center"
+                                            Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                    </ikw:SimpleStackPanel>
+                                    <Border x:Name="PenAccentPill" Width="13" Height="3" CornerRadius="1.5"
+                                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                        Background="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" Visibility="Collapsed" />
+                                </Grid>
+                            </Border>
+                        </Button>
+                            <!--  激光笔（只出光不落墨；点按钮切换，激光模式下页面照常滚动）  -->
+                            <Button x:Name="BtnLaser"
+                            Width="30"
+                            Height="32"
+                                Visibility="Collapsed"
+                                Margin="2,0,0,0"
+                                Padding="0"
+                                BorderThickness="0"
+                                Click="LaserIcon_Click"
+                                MouseEnter="ToolButton_MouseEnter" MouseLeave="ToolButton_MouseLeave">
+                                <Border x:Name="LaserCheckBorder" Width="30" Height="32"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    CornerRadius="5" Background="Transparent" Opacity="1">
+                                    <Grid>
+                                        <Border x:Name="LaserHoverOverlay" Background="Transparent" Visibility="Collapsed" CornerRadius="5" />
+                                        <ikw:SimpleStackPanel Name="Laser_Icon" Width="30" HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                            <Grid Width="30" Height="22">
+                                                <Ellipse Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#FF2E40" />
+                                                <Ellipse Width="4" Height="4" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#FFFFFF" />
+                                            </Grid>
+                                            <TextBlock
+                                                Margin="1,-1,0,0"
+                                                FontSize="8"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Text="激光"
+                                                TextAlignment="Center"
+                                                Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                        </ikw:SimpleStackPanel>
+                                        <Border x:Name="LaserAccentPill" Width="13" Height="3" CornerRadius="1.5"
+                                            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                            Background="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" Visibility="Collapsed" />
+                                    </Grid>
+                                </Border>
+                            </Button>
+                        <ikw:SimpleStackPanel Name="StackPanelCanvasControls" Background="Transparent" Orientation="{Binding ElementName=StackPanelFloatingBar, Path=Orientation}" Visibility="Visible">
+                            <!--  图形入口按钮 + 形状面板（ICA 浮动栏 ImageDrawShape_Click 入口 + BorderDrawShape 面板移植，样式一致，初始隐藏）  -->
+                            <!--  墨迹选项弹窗（照 ICA PenPalette：Popup + Custom 放置，PlacementTarget=墨迹按钮，见代码后置回调）  -->
+                            <Popup x:Name="PenPalette"
+                                Placement="Custom"
+                                AllowsTransparency="True"
+                                StaysOpen="True"
+                                IsOpen="False"
+                                PopupAnimation="None">
+                                <Border x:Name="PenPaletteRoot"
+                                    Background="{DynamicResource FloatBarBackgroundWithoutOpacity}"
+                                    BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                    BorderThickness="0"
+                                    CornerRadius="14">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="18" Opacity="0.25" ShadowDepth="6" Direction="270" />
+                                    </Border.Effect>
+                                    <Border.Resources>
+                                        <!--  紧凑 Pivot：复用 IUWM 的字号资源键与 TabItemPivot 样式基类（须先于 TabControl 声明，StaticResource 不支持前向引用）  -->
+                                        <sys:Double x:Key="PivotHeaderItemFontSize">18</sys:Double>
+                                        <Style x:Key="InkPivotTabItem" TargetType="TabItem"
+                                            BasedOn="{StaticResource {x:Static ui:ThemeKeys.TabItemPivotStyleKey}}">
+                                            <Setter Property="Height" Value="36" />
+                                        </Style>
+                                    </Border.Resources>
+                                    <TabControl x:Name="PivotInk"
+                                        Style="{StaticResource TabControlPivotStyle}"
+                                        ItemContainerStyle="{StaticResource InkPivotTabItem}">
+                                        <TabItem Header="硬笔">
+                                            <ikw:SimpleStackPanel Margin="12,2,12,12" Spacing="8">
+                                                <!-- 行1：多指书写 + 抬笔纠正（笔锋下拉已移至设置页；三页签统一居中；荧光笔页签无抬笔纠正） -->
+                                                <!-- 两个开关均不显示 开/关 文字（置空内容，避免回落 iNKORE 默认的 On/Off） -->
+                                                <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="多指书写" />
+                                                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableMultiFingerInkHard"
+                                                        MinWidth="0"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        Toggled="ToggleSwitchEnableMultiFingerInk_Toggled" />
+                                                    <TextBlock Margin="10,0,0,0" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="抬笔纠正" />
+                                                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableInkToShapeHard"
+                                                        MinWidth="0"
+                                                        IsOn="False"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        Toggled="ToggleSwitchEnableInkToShape_Toggled" />
+                                                </ikw:SimpleStackPanel>
+                                                <!-- 行2：粗细 -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="粗细" />
+                                                    <Slider x:Name="InkWidthSliderHard"
+                                                        IsMoveToPointEnabled="True"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
+                                                        IsSnapToTickEnabled="True"
+                                                        Maximum="20"
+                                                        Minimum="0.5"
+                                                        TickFrequency="0.5"
+                                                        TickPlacement="None"
+                                                        ValueChanged="InkWidthSlider_ValueChanged"
+                                                        Value="5"
+                                                        VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="{Binding Value, ElementName=InkWidthSliderHard, Mode=OneWay, StringFormat={}{0:0.#}}" />
+                                                </Grid>
+                                                                                                                                                <!-- 行2.5：粗细快捷档（细 1 / 中 5 / 粗 12）+ 墨迹预览（颜色与粗细实时跟随） -->
+                                                <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="6">
+                                                    <Border
+        Margin="0"
+        Padding="10,3"
+        Background="Transparent"
+        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+        BorderThickness="1"
+        CornerRadius="12"
+        Cursor="Hand"
+        MouseUp="PenWidthPreset_MouseUp"
+        Tag="1">
+        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="细 1" />
+    </Border>
+    <Border
+        Margin="0"
+        Padding="10,3"
+        Background="Transparent"
+        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+        BorderThickness="1"
+        CornerRadius="12"
+        Cursor="Hand"
+        MouseUp="PenWidthPreset_MouseUp"
+        Tag="5">
+        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="中 5" />
+    </Border>
+    <Border
+        Margin="0"
+        Padding="10,3"
+        Background="Transparent"
+        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+        BorderThickness="1"
+        CornerRadius="12"
+        Cursor="Hand"
+        MouseUp="PenWidthPreset_MouseUp"
+        Tag="12">
+        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="粗 12" />
+    </Border>
+                                                                                                                                                                                                </ikw:SimpleStackPanel>
+                                                <Grid Height="34" Margin="0,2,0,0" HorizontalAlignment="Center">
+                                                    <Path
+                                                        x:Name="PreviewPathHard"
+                                                        Width="220"
+                                                        Height="34"
+                                                        Data="M 4,24 C 26,4 52,32 84,17 C 116,2 146,30 178,16 C 194,9 206,12 216,15"
+                                                        Stroke="Black"
+                                                        StrokeThickness="5"
+                                                        Stretch="None">
+                                                        <Path.Effect>
+                                                            <DropShadowEffect
+                                                                BlurRadius="2"
+                                                                Opacity="0.35"
+                                                                ShadowDepth="1" />
+                                                        </Path.Effect>
+                                                    </Path>
+                                                </Grid>
+<!-- 行3：11 色统一调色盘（硬笔/软笔共用一套色集合，选中勾标自动同步）+ 自定义色格 + 吸管取色 -->
+                                                <ItemsControl HorizontalAlignment="Center" ItemsSource="{Binding InkTool.PenSwatches}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <Controls:UniformGrid Rows="2" Columns="6" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border
+                                                                Width="44"
+                                                                Height="44"
+                                                                Margin="4"
+                                                                Background="{Binding Brush}"
+                                                                BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                                BorderThickness="1.5"
+                                                                CornerRadius="100"
+                                                                Cursor="Hand"
+                                                                MouseUp="PenSwatch_MouseUp"
+                                                                Tag="{Binding Index}">
+                                                                <Grid>
+                                                                    <ui:FontIcon
+                                                                        HorizontalAlignment="Center"
+                                                                        VerticalAlignment="Center"
+                                                                        FontFamily="{StaticResource FluentIconFontFamily}"
+                                                                        FontSize="14"
+                                                                        Foreground="#59FFFFFF"
+                                                                        Glyph="&#xe710;"
+                                                                        Visibility="{Binding IsCustom, Converter={StaticResource PaletteBoolToVisibility}}" />
+                                                                    <Viewbox Margin="8" Visibility="{Binding IsSelected, Converter={StaticResource PaletteBoolToVisibility}}">
+                                                                        <Image
+                                                                            Width="24"
+                                                                            Height="24"
+                                                                            RenderOptions.BitmapScalingMode="HighQuality"
+                                                                            Source="/Resources/Icons-png/checked-white.png" />
+                                                                    </Viewbox>
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <!-- 吸管取色：进入取色模式后点画面任意位置即可取到屏幕颜色，写入自定义色格 -->
+                                                <Border
+                                                    Height="26"
+                                                    Margin="4,4,4,0"
+                                                    Background="Transparent"
+                                                    BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Cursor="Cross"
+                                                    MouseUp="EyedropperButton_MouseUp">
+                                                    <TextBlock
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="12"
+                                                        Foreground="{DynamicResource FloatBarForeground}"
+                                                        Text="吸管取色" />
+                                                </Border>
+                                            </ikw:SimpleStackPanel>
+                                        </TabItem>
+                                        <TabItem Header="软笔">
+                                            <ikw:SimpleStackPanel Margin="12,2,12,12" Spacing="8">
+                                                <!-- 行1：多指书写 + 抬笔纠正（软笔=开压感；三页签统一居中） -->
+                                                <!-- 两个开关均不显示 开/关 文字（置空内容，避免回落 iNKORE 默认的 On/Off） -->
+                                                <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="多指书写" />
+                                                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableMultiFingerInkSoft"
+                                                        MinWidth="0"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        Toggled="ToggleSwitchEnableMultiFingerInk_Toggled" />
+                                                    <TextBlock Margin="10,0,0,0" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="抬笔纠正" />
+                                                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableInkToShapeSoft"
+                                                        MinWidth="0"
+                                                        IsOn="False"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        Toggled="ToggleSwitchEnableInkToShape_Toggled" />
+                                                </ikw:SimpleStackPanel>
+                                                <!-- 行2：粗细 -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="粗细" />
+                                                    <Slider x:Name="InkWidthSliderSoft"
+                                                        IsMoveToPointEnabled="True"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
+                                                        IsSnapToTickEnabled="True"
+                                                        Maximum="20"
+                                                        Minimum="0.5"
+                                                        TickFrequency="0.5"
+                                                        TickPlacement="None"
+                                                        ValueChanged="InkWidthSlider_ValueChanged"
+                                                        Value="5"
+                                                        VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="{Binding Value, ElementName=InkWidthSliderSoft, Mode=OneWay, StringFormat={}{0:0.#}}" />
+                                                </Grid>
+                                                                                                                                                <!-- 行2.5：粗细快捷档（细 1 / 中 5 / 粗 12）+ 墨迹预览（颜色与粗细实时跟随） -->
+                                                <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="6">
+                                                    <Border
+        Margin="0"
+        Padding="10,3"
+        Background="Transparent"
+        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+        BorderThickness="1"
+        CornerRadius="12"
+        Cursor="Hand"
+        MouseUp="PenWidthPreset_MouseUp"
+        Tag="1">
+        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="细 1" />
+    </Border>
+    <Border
+        Margin="0"
+        Padding="10,3"
+        Background="Transparent"
+        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+        BorderThickness="1"
+        CornerRadius="12"
+        Cursor="Hand"
+        MouseUp="PenWidthPreset_MouseUp"
+        Tag="5">
+        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="中 5" />
+    </Border>
+    <Border
+        Margin="0"
+        Padding="10,3"
+        Background="Transparent"
+        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+        BorderThickness="1"
+        CornerRadius="12"
+        Cursor="Hand"
+        MouseUp="PenWidthPreset_MouseUp"
+        Tag="12">
+        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="粗 12" />
+    </Border>
+                                                                                                                                                                                                </ikw:SimpleStackPanel>
+                                                <Grid Height="34" Margin="0,2,0,0" HorizontalAlignment="Center">
+                                                    <Path
+                                                        x:Name="PreviewPathSoft"
+                                                        Width="220"
+                                                        Height="34"
+                                                        Data="M 4,24 C 26,4 52,32 84,17 C 116,2 146,30 178,16 C 194,9 206,12 216,15"
+                                                        Stroke="Black"
+                                                        StrokeThickness="5"
+                                                        Stretch="None">
+                                                        <Path.Effect>
+                                                            <DropShadowEffect
+                                                                BlurRadius="2"
+                                                                Opacity="0.35"
+                                                                ShadowDepth="1" />
+                                                        </Path.Effect>
+                                                    </Path>
+                                                </Grid>
+<!-- 行3：11 色统一调色盘（硬笔/软笔共用一套色集合，选中勾标自动同步）+ 自定义色格 + 吸管取色 -->
+                                                <ItemsControl HorizontalAlignment="Center" ItemsSource="{Binding InkTool.PenSwatches}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <Controls:UniformGrid Rows="2" Columns="6" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border
+                                                                Width="44"
+                                                                Height="44"
+                                                                Margin="4"
+                                                                Background="{Binding Brush}"
+                                                                BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                                BorderThickness="1.5"
+                                                                CornerRadius="100"
+                                                                Cursor="Hand"
+                                                                MouseUp="PenSwatch_MouseUp"
+                                                                Tag="{Binding Index}">
+                                                                <Grid>
+                                                                    <ui:FontIcon
+                                                                        HorizontalAlignment="Center"
+                                                                        VerticalAlignment="Center"
+                                                                        FontFamily="{StaticResource FluentIconFontFamily}"
+                                                                        FontSize="14"
+                                                                        Foreground="#59FFFFFF"
+                                                                        Glyph="&#xe710;"
+                                                                        Visibility="{Binding IsCustom, Converter={StaticResource PaletteBoolToVisibility}}" />
+                                                                    <Viewbox Margin="8" Visibility="{Binding IsSelected, Converter={StaticResource PaletteBoolToVisibility}}">
+                                                                        <Image
+                                                                            Width="24"
+                                                                            Height="24"
+                                                                            RenderOptions.BitmapScalingMode="HighQuality"
+                                                                            Source="/Resources/Icons-png/checked-white.png" />
+                                                                    </Viewbox>
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <!-- 吸管取色：进入取色模式后点画面任意位置即可取到屏幕颜色，写入自定义色格 -->
+                                                <Border
+                                                    Height="26"
+                                                    Margin="4,4,4,0"
+                                                    Background="Transparent"
+                                                    BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Cursor="Cross"
+                                                    MouseUp="EyedropperButton_MouseUp">
+                                                    <TextBlock
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="12"
+                                                        Foreground="{DynamicResource FloatBarForeground}"
+                                                        Text="吸管取色" />
+                                                </Border>
+                                            </ikw:SimpleStackPanel>
+                                        </TabItem>
+                                        <TabItem Header="荧光笔">
+                                            <ikw:SimpleStackPanel Margin="12,2,12,12" Spacing="8">
+                                                <!-- 行1：多指书写（荧光笔无笔锋下拉框，居中）；开关不显示 开/关 文字 -->
+                                                <ikw:SimpleStackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="多指书写" />
+                                                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableMultiFingerInkHighlighter"
+                                                        MinWidth="0"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        Toggled="ToggleSwitchEnableMultiFingerInk_Toggled" />
+                                                </ikw:SimpleStackPanel>
+                                                <!-- 行2：不透明度（仅荧光笔有） -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="不透明度" />
+                                                    <Slider x:Name="InkAlphaSlider"
+                                                        IsMoveToPointEnabled="True"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
+                                                        IsSnapToTickEnabled="True"
+                                                        Maximum="240"
+                                                        Minimum="20"
+                                                        TickFrequency="20"
+                                                        TickPlacement="None"
+                                                        ValueChanged="InkAlphaSlider_ValueChanged"
+                                                        Value="120"
+                                                        VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="{Binding Value, ElementName=InkAlphaSlider, Mode=OneWay}" />
+                                                </Grid>
+                                                <!-- 行3：粗细（荧光笔专属记忆） -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="粗细" />
+                                                    <Slider x:Name="InkHighlighterWidthSlider"
+                                                        IsMoveToPointEnabled="True"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
+                                                        IsSnapToTickEnabled="True"
+                                                        Maximum="20"
+                                                        Minimum="0.5"
+                                                        TickFrequency="0.5"
+                                                        TickPlacement="None"
+                                                        ValueChanged="InkHighlighterWidthSlider_ValueChanged"
+                                                        Value="5"
+                                                        VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="{Binding Value, ElementName=InkHighlighterWidthSlider, Mode=OneWay, StringFormat={}{0:0.#}}" />
+                                                </Grid>
+                                                <!-- 行4：6 色荧光笔色块（沿用原版色块样式） -->
+                                                <Controls:UniformGrid Columns="3" HorizontalAlignment="Center">
+                                                    <Border x:Name="BorderHighlighterColorRed"
+                                                        Width="60"
+                                                        Height="50"
+                                                        Margin="10,4"
+                                                        Background="#ff5e53"
+                                                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                        BorderThickness="2"
+                                                        CornerRadius="8"
+                                                        MouseUp="BtnHighlighterColorRed_Click">
+                                                        <Viewbox x:Name="ViewboxBtnHighlighterColorRedContent" Margin="4" Visibility="Collapsed">
+                                                            <Image
+                                                                Width="56"
+                                                                Height="56"
+                                                                VerticalAlignment="Top"
+                                                                RenderOptions.BitmapScalingMode="HighQuality"
+                                                                Source="/Resources/Icons-png/checked-white.png" />
+                                                        </Viewbox>
+                                                    </Border>
+                                                    <Border x:Name="BorderHighlighterColorOrange"
+                                                        Width="60"
+                                                        Height="50"
+                                                        Margin="10,4"
+                                                        Background="#ff700d"
+                                                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                        BorderThickness="2"
+                                                        CornerRadius="8"
+                                                        MouseUp="BtnHighlighterColorOrange_Click">
+                                                        <Viewbox x:Name="ViewboxBtnHighlighterColorOrangeContent" Margin="4" Visibility="Collapsed">
+                                                            <Image
+                                                                Width="56"
+                                                                Height="56"
+                                                                VerticalAlignment="Top"
+                                                                RenderOptions.BitmapScalingMode="HighQuality"
+                                                                Source="/Resources/Icons-png/checked-white.png" />
+                                                        </Viewbox>
+                                                    </Border>
+                                                    <Border x:Name="BorderHighlighterColorYellow"
+                                                        Width="60"
+                                                        Height="50"
+                                                        Margin="10,4"
+                                                        Background="#ffd308"
+                                                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                        BorderThickness="2"
+                                                        CornerRadius="8"
+                                                        MouseUp="BtnHighlighterColorYellow_Click">
+                                                        <Viewbox x:Name="ViewboxBtnHighlighterColorYellowContent" Margin="4" Visibility="Collapsed">
+                                                            <Image
+                                                                Width="56"
+                                                                Height="56"
+                                                                VerticalAlignment="Top"
+                                                                RenderOptions.BitmapScalingMode="HighQuality"
+                                                                Source="/Resources/Icons-png/checked-white.png" />
+                                                        </Viewbox>
+                                                    </Border>
+                                                    <Border x:Name="BorderHighlighterColorTeal"
+                                                        Width="60"
+                                                        Height="50"
+                                                        Margin="10,4"
+                                                        Background="#10baab"
+                                                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                        BorderThickness="2"
+                                                        CornerRadius="8"
+                                                        MouseUp="BtnHighlighterColorTeal_Click">
+                                                        <Viewbox x:Name="ViewboxBtnHighlighterColorTealContent" Margin="4" Visibility="Collapsed">
+                                                            <Image
+                                                                Width="56"
+                                                                Height="56"
+                                                                VerticalAlignment="Top"
+                                                                RenderOptions.BitmapScalingMode="HighQuality"
+                                                                Source="/Resources/Icons-png/checked-white.png" />
+                                                        </Viewbox>
+                                                    </Border>
+                                                    <Border x:Name="BorderHighlighterColorBlue"
+                                                        Width="60"
+                                                        Height="50"
+                                                        Margin="10,4"
+                                                        Background="#4a76ff"
+                                                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                        BorderThickness="2"
+                                                        CornerRadius="8"
+                                                        MouseUp="BtnHighlighterColorBlue_Click">
+                                                        <Viewbox x:Name="ViewboxBtnHighlighterColorBlueContent" Margin="4" Visibility="Collapsed">
+                                                            <Image
+                                                                Width="56"
+                                                                Height="56"
+                                                                VerticalAlignment="Top"
+                                                                RenderOptions.BitmapScalingMode="HighQuality"
+                                                                Source="/Resources/Icons-png/checked-white.png" />
+                                                        </Viewbox>
+                                                    </Border>
+                                                    <Border x:Name="BorderHighlighterColorPurple"
+                                                        Width="60"
+                                                        Height="50"
+                                                        Margin="10,4"
+                                                        Background="#9333ea"
+                                                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                        BorderThickness="2"
+                                                        CornerRadius="8"
+                                                        MouseUp="BtnHighlighterColorPurple_Click">
+                                                        <Viewbox x:Name="ViewboxBtnHighlighterColorPurpleContent" Margin="4" Visibility="Collapsed">
+                                                            <Image
+                                                                Width="56"
+                                                                Height="56"
+                                                                VerticalAlignment="Top"
+                                                                RenderOptions.BitmapScalingMode="HighQuality"
+                                                                Source="/Resources/Icons-png/checked-white.png" />
+                                                        </Viewbox>
+                                                    </Border>
+                                                </Controls:UniformGrid>
+                                            </ikw:SimpleStackPanel>
+                                        </TabItem>
+                                        <!-- 激光笔并入批注：作为第四种「笔」放在墨迹菜单里，界面与毛笔（软笔）一致 -->
+                                        <TabItem Header="激光笔">
+                                            <ikw:SimpleStackPanel Margin="12,2,12,12" Spacing="8">
+                                                <!-- 行1：多指书写 + 抬笔纠正（与毛笔页签同款） -->
+                                                <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="多指书写" />
+                                                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableMultiFingerInkLaser"
+                                                        MinWidth="0"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        Toggled="ToggleSwitchEnableMultiFingerInk_Toggled" />
+                                                    <TextBlock Margin="10,0,0,0" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="抬笔纠正" />
+                                                    <ui:ToggleSwitch x:Name="ToggleSwitchEnableInkToShapeLaser"
+                                                        MinWidth="0"
+                                                        IsOn="False"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        Toggled="ToggleSwitchEnableInkToShape_Toggled" />
+                                                </ikw:SimpleStackPanel>
+                                                <!-- 行2：粗细（激光实心直径，默认 5 = Inkeys 基准） -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="粗细" />
+                                                    <Slider x:Name="LaserWidthSlider"
+                                                        IsMoveToPointEnabled="True"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
+                                                        IsSnapToTickEnabled="True"
+                                                        Maximum="20"
+                                                        Minimum="0.5"
+                                                        TickFrequency="0.5"
+                                                        TickPlacement="None"
+                                                        ValueChanged="LaserWidthSlider_ValueChanged"
+                                                        Value="5"
+                                                        VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="{Binding Value, ElementName=LaserWidthSlider, Mode=OneWay, StringFormat={}{0:0.#}}" />
+                                                </Grid>
+                                                <!-- 行3：粗细快捷档（与毛笔同款胶囊） -->
+                                                <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="6">
+                                                    <Border Margin="0" Padding="10,3" Background="Transparent" BorderBrush="{DynamicResource FloatBarBorderBrush}" BorderThickness="1" CornerRadius="12" Cursor="Hand" MouseUp="LaserWidthPreset_MouseUp" Tag="2">
+                                                        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="细 2" />
+                                                    </Border>
+                                                    <Border Margin="0" Padding="10,3" Background="Transparent" BorderBrush="{DynamicResource FloatBarBorderBrush}" BorderThickness="1" CornerRadius="12" Cursor="Hand" MouseUp="LaserWidthPreset_MouseUp" Tag="5">
+                                                        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="中 5" />
+                                                    </Border>
+                                                    <Border Margin="0" Padding="10,3" Background="Transparent" BorderBrush="{DynamicResource FloatBarBorderBrush}" BorderThickness="1" CornerRadius="12" Cursor="Hand" MouseUp="LaserWidthPreset_MouseUp" Tag="12">
+                                                        <TextBlock FontSize="12" Foreground="{DynamicResource FloatBarForeground}" Text="粗 12" />
+                                                    </Border>
+                                                </ikw:SimpleStackPanel>
+                                                <!-- 行4：激光预览（颜色与粗细实时跟随） -->
+                                                <Grid Height="34" Margin="0,2,0,0" HorizontalAlignment="Center">
+                                                    <Path
+                                                        x:Name="PreviewPathLaserGlow"
+                                                        Width="220"
+                                                        Height="34"
+                                                        Data="M 4,24 C 26,4 52,32 84,17 C 116,2 146,30 178,16 C 194,9 206,12 216,15"
+                                                        Opacity="0.35"
+                                                        Stroke="{Binding InkTool.LaserColorBrush}"
+                                                        StrokeThickness="{Binding InkTool.LaserWidth}"
+                                                        Stretch="None" />
+                                                    <Path
+                                                        x:Name="PreviewPathLaser"
+                                                        Width="220"
+                                                        Height="34"
+                                                        Data="M 4,24 C 26,4 52,32 84,17 C 116,2 146,30 178,16 C 194,9 206,12 216,15"
+                                                        Opacity="0.9"
+                                                        Stroke="{Binding InkTool.LaserColorBrush}"
+                                                        StrokeEndLineCap="Round"
+                                                        StrokeStartLineCap="Round"
+                                                        StrokeThickness="{Binding InkTool.LaserWidth}"
+                                                        Stretch="None" />
+                                                </Grid>
+                                                <!-- 行5：9 色激光调色（照 ICC-CE 激光笔调色） -->
+                                                <ItemsControl HorizontalAlignment="Center" ItemsSource="{Binding InkTool.LaserSwatches}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <Controls:UniformGrid Rows="2" Columns="5" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border
+                                                                Width="44"
+                                                                Height="44"
+                                                                Margin="4"
+                                                                Background="{Binding Brush}"
+                                                                BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                                                BorderThickness="1.5"
+                                                                CornerRadius="100"
+                                                                Cursor="Hand"
+                                                                MouseUp="LaserSwatch_MouseUp"
+                                                                Tag="{Binding Index}">
+                                                                <Viewbox Margin="8" Visibility="{Binding IsSelected, Converter={StaticResource PaletteBoolToVisibility}}">
+                                                                    <Image
+                                                                        Width="24"
+                                                                        Height="24"
+                                                                        RenderOptions.BitmapScalingMode="HighQuality"
+                                                                        Source="/Resources/Icons-png/checked-white.png" />
+                                                                </Viewbox>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ikw:SimpleStackPanel>
+                                        </TabItem>
+                                    </TabControl>
+                                </Border>
+                            </Popup>
+                            <!--  橡皮选项弹窗（照 PenPalette：Popup + Custom 放置，PlacementTarget=橡皮按钮，见代码后置回调）
+                                 内容自上而下：Pivot（面积擦/墨迹擦）→ 粗细滑块（面积擦页签内）→ 滑动清空滑块（始终可见）  -->
+                            <Popup x:Name="EraserPalette"
+                                Placement="Custom"
+                                AllowsTransparency="True"
+                                StaysOpen="True"
+                                IsOpen="False"
+                                PopupAnimation="None">
+                                <Border x:Name="EraserPaletteRoot"
+                                    MinWidth="250"
+                                    Background="{DynamicResource FloatBarBackgroundWithoutOpacity}"
+                                    BorderThickness="0"
+                                    CornerRadius="14">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="18" Opacity="0.25" ShadowDepth="6" Direction="270" />
+                                    </Border.Effect>
+                                    <Border.Resources>
+                                        <!--  紧凑 Pivot：与 PenPalette 同款字号资源键 + TabItemPivot 样式基类（须先于 TabControl 声明）  -->
+                                        <sys:Double x:Key="PivotHeaderItemFontSize">18</sys:Double>
+                                        <Style x:Key="EraserPivotTabItem" TargetType="TabItem"
+                                            BasedOn="{StaticResource {x:Static ui:ThemeKeys.TabItemPivotStyleKey}}">
+                                            <Setter Property="Height" Value="36" />
+                                        </Style>
+                                        <!--  滑动清空滑块：红色圆形滑块模板（确认样式 1:1）  -->
+                                        <ControlTemplate x:Key="ClearInkThumbTemplate" TargetType="Thumb">
+                                            <Border Background="#E8463A" CornerRadius="20">
+                                                <!--  箭头必须朝右：原 FontIcon Glyph="e74a" 在本字体渲染为↑，改用 FluentIcon 枚举  -->
+                                                <ic:FluentIcon Width="16" Height="16"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                    Foreground="#FFFFFF"
+                                                    Icon="ArrowRight"
+                                                    IconSize="Resizable"
+                                                    IconVariant="Regular" />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Border.Resources>
+                                    <ikw:SimpleStackPanel Margin="12,2,12,12" Spacing="8">
+                                        <TabControl x:Name="PivotEraser"
+                                            Style="{StaticResource TabControlPivotStyle}"
+                                            ItemContainerStyle="{StaticResource EraserPivotTabItem}"
+                                            SelectionChanged="PivotEraser_SelectionChanged">
+                                            <TabItem Header="面积擦">
+                                                <ikw:SimpleStackPanel Margin="0,4,0,4" Spacing="8">
+                                                    <!--  面积擦提示（照墨迹擦提示同款：单行 4+4，Font 14 居中）  -->
+                                                    <TextBlock FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="覆盖笔画，区域擦除" />
+                                                    <!--  手掌擦除 + 笔尖模式（照 PenPalette 硬笔页开关行；两页签各一份，靠处理器互同步）  -->
+                                                    <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="手掌擦除" />
+                                                        <ui:ToggleSwitch x:Name="ToggleSwitchPalmEraseArea"
+                                                            MinWidth="0"
+                                                            OffContent=""
+                                                            OnContent=""
+                                                            Toggled="ToggleSwitchPalmErase_Toggled" />
+                                                        <TextBlock Margin="10,0,0,0" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="笔尖模式" />
+                                                        <ui:ToggleSwitch x:Name="ToggleSwitchNibModeArea"
+                                                            MinWidth="0"
+                                                            IsEnabled="False"
+                                                            OffContent=""
+                                                            OnContent=""
+                                                            Toggled="ToggleSwitchNibMode_Toggled" />
+                                                    </ikw:SimpleStackPanel>
+                                                    <!--  粗细行（与画板橡皮同款：范围 1-30，实际 EraserSize=15+3.5x）  -->
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="粗细" />
+                                                        <Slider x:Name="EraserSizeSlider"
+                                                            Grid.Column="1"
+                                                            Margin="10,0,0,0"
+                                                            IsMoveToPointEnabled="True"
+                                                            IsSnapToTickEnabled="True"
+                                                            Maximum="30"
+                                                            Minimum="1"
+                                                            TickFrequency="1"
+                                                            TickPlacement="None"
+                                                            Value="10"
+                                                            ValueChanged="EraserSizeSlider_ValueChanged"
+                                                            VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource FloatBarForeground}" Text="{Binding Value, ElementName=EraserSizeSlider, Mode=OneWay}" />
+                                                    </Grid>
+                                                    <!--  智能擦（仿 Inkeys）：擦到多半就整笔清掉，不留下细碎残段  -->
+                                                    <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="智能擦" />
+                                                        <ui:ToggleSwitch x:Name="ToggleSwitchSmartErase"
+                                                            MinWidth="0"
+                                                            IsOn="True"
+                                                            OffContent=""
+                                                            OnContent=""
+                                                            Toggled="ToggleSwitchSmartErase_Toggled" />
+                                                    </ikw:SimpleStackPanel>
+                                                </ikw:SimpleStackPanel>
+                                            </TabItem>
+                                            <TabItem Header="墨迹擦">
+                                                <ikw:SimpleStackPanel Margin="0,4,0,4" Spacing="8">
+                                                    <TextBlock FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="划过笔画，整笔擦除" />
+                                                    <!--  手掌擦除 + 笔尖模式（与面积擦页签同款同处理器，靠重入守卫互同步）  -->
+                                                    <ikw:SimpleStackPanel HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <TextBlock FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="手掌擦除" />
+                                                        <ui:ToggleSwitch x:Name="ToggleSwitchPalmEraseStroke"
+                                                            MinWidth="0"
+                                                            OffContent=""
+                                                            OnContent=""
+                                                            Toggled="ToggleSwitchPalmErase_Toggled" />
+                                                        <TextBlock Margin="10,0,0,0" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource FloatBarForeground}" Text="笔尖模式" />
+                                                        <ui:ToggleSwitch x:Name="ToggleSwitchNibModeStroke"
+                                                            MinWidth="0"
+                                                            IsEnabled="False"
+                                                            OffContent=""
+                                                            OnContent=""
+                                                            Toggled="ToggleSwitchNibMode_Toggled" />
+                                                    </ikw:SimpleStackPanel>
+                                                </ikw:SimpleStackPanel>
+                                            </TabItem>
+                                        </TabControl>
+                                        <!--  滑动清空滑块（确认样式：轨道160×48 圆角24、滑块40 红#E8463A 左缘4、文字左对齐 64=44+20、
+                                             拖动即隐藏文字、滑到底松手清空当前页后直接回左，无已清空特效/红底填充）  -->
+                                        <Border x:Name="ClearInkTrack"
+                                            Width="160"
+                                            Height="48"
+                                            HorizontalAlignment="Center"
+                                            Background="{DynamicResource FloatBarBackgroundWithoutOpacity}"
+                                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                            BorderThickness="1"
+                                            ClipToBounds="True"
+                                            CornerRadius="24">
+                                            <Grid>
+                                                <TextBlock x:Name="ClearInkLabel"
+                                                    Margin="64,0,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="14"
+                                                    Foreground="{DynamicResource FloatBarForeground}"
+                                                    Text="清空墨迹" />
+                                                <Thumb x:Name="ClearInkThumb"
+                                                    Width="40"
+                                                    Height="40"
+                                                    Margin="4,3,0,3"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    Focusable="True"
+                                                    DragCompleted="ClearInkThumb_DragCompleted"
+                                                    DragDelta="ClearInkThumb_DragDelta"
+                                                    DragStarted="ClearInkThumb_DragStarted"
+                                                    KeyDown="ClearInkThumb_KeyDown"
+                                                    Template="{StaticResource ClearInkThumbTemplate}" />
+                                            </Grid>
+                                        </Border>
+                                    </ikw:SimpleStackPanel>
+                                </Border>
+                            </Popup>
+                            <Button x:Name="BtnEraser"
+                            Width="30"
+                            Height="32"
+                                Margin="2,0,0,0"
+                                Padding="0"
+                                BorderThickness="0"
+                                Click="EraserIcon_Click"
+                                MouseEnter="ToolButton_MouseEnter" MouseLeave="ToolButton_MouseLeave">
+                                <Border x:Name="EraserCheckBorder" Width="30" Height="32"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    CornerRadius="5" Background="Transparent" Opacity="1">
+                                    <Grid>
+                                        <Border x:Name="EraserHoverOverlay" Background="Transparent" Visibility="Collapsed" CornerRadius="5" />
+                                        <ikw:SimpleStackPanel Name="Eraser_Icon" HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                            <ui:FontIcon x:Name="Icon_Eraser1"
+                                                Width="30"
+                                                Height="22"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="16"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Glyph="&#xe75c;" />
+                                            <TextBlock
+                                                Margin="1,-1,0,0"
+                                                FontSize="8"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Text="橡皮"
+                                                TextAlignment="Center"
+                                                Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                        </ikw:SimpleStackPanel>
+                                        <Border x:Name="EraserAccentPill" Width="13" Height="3" CornerRadius="1.5"
+                                            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                            Background="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" Visibility="Collapsed" />
+                                    </Grid>
+                                </Border>
+                            </Button>
+                            <!--  "选择"按钮（ICA 屏幕浮动栏 SymbolIconSelect 逐字复制：图标 e958+f8af+"选择"，外套本栏按钮结构）  -->
+                            <Button x:Name="BtnSelect"
+                            Width="30"
+                            Height="32"
+                                Margin="2,0,0,0"
+                                Padding="0"
+                                BorderThickness="0"
+                                Click="SelectIcon_Click"
+                                MouseEnter="ToolButton_MouseEnter" MouseLeave="ToolButton_MouseLeave">
+                                <Border x:Name="SelectCheckBorder" Width="30" Height="32"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    CornerRadius="5" Background="Transparent" Opacity="1">
+                                    <Grid>
+                                        <Border x:Name="SelectHoverOverlay" Background="Transparent" Visibility="Collapsed" CornerRadius="5" />
+                                        <ikw:SimpleStackPanel Name="Select_Icon" HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                            <ui:FontIcon x:Name="Icon_Select1"
+                                                Width="30"
+                                                Height="22"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="16"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Glyph="&#xe958;" />
+                                            <ui:FontIcon x:Name="Icon_Select2"
+                                                Width="10"
+                                                Height="22"
+                                                Margin="6,-18,0,-8"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="10"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Glyph="&#xf8af;" />
+                                            <TextBlock
+                                                Margin="1,-1,0,0"
+                                                FontSize="8"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Text="选择"
+                                                TextAlignment="Center"
+                                                Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                        </ikw:SimpleStackPanel>
+                                        <Border x:Name="SelectAccentPill" Width="13" Height="3" CornerRadius="1.5"
+                                            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                            Background="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" Visibility="Collapsed" />
+                                    </Grid>
+                                </Border>
+                            </Button>
+                            <Button x:Name="BtnDrawShape"
+                            Width="30"
+                            Height="32"
+                                Padding="0"
+                                BorderThickness="0"
+                                Click="ImageDrawShape_Click"
+                                MouseEnter="ToolButton_MouseEnter" MouseLeave="ToolButton_MouseLeave">
+                                <Border x:Name="ShapeCheckBorder" Width="30" Height="32"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    CornerRadius="5" Background="Transparent" Opacity="1">
+                                    <Grid>
+                                        <Border x:Name="ShapeHoverOverlay" Background="Transparent" Visibility="Collapsed" CornerRadius="5" />
+                                        <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                            <ui:FontIcon
+                                                Width="30"
+                                                Height="22"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="16"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Glyph="&#xf158;" />
+                                            <TextBlock
+                                                Margin="1,-1,0,0"
+                                                FontSize="8"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Text="图形"
+                                                TextAlignment="Center"
+                                                Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                        </ikw:SimpleStackPanel>
+                                        <Border x:Name="ShapeAccentPill" Width="13" Height="3" CornerRadius="1.5"
+                                            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                            Background="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" Visibility="Collapsed" />
+                                    </Grid>
+                                </Border>
+                            </Button>
+                            <!--  图形面板 Popup（照抄 PenPalette：Popup + Custom 放置，PlacementTarget=图形按钮，见代码后置回调）  -->
+                            <Popup x:Name="ShapePalette"
+                                Placement="Custom"
+                                AllowsTransparency="True"
+                                StaysOpen="True"
+                                IsOpen="False"
+                                PopupAnimation="None">
+                                <Border x:Name="BorderDrawShape"
+                                    Background="{DynamicResource FloatBarBackgroundWithoutOpacity}"
+                                    BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                                    BorderThickness="0"
+                                    CornerRadius="14">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="18" Opacity="0.25" ShadowDepth="6" Direction="270" />
+                                    </Border.Effect>
+                                    <ikw:SimpleStackPanel Orientation="Vertical">
+                                        <Grid Margin="14,8,10,2">
+                                            <TextBlock x:Name="ShapeHintTextBlock"
+                                                FontSize="10" FontWeight="Bold"
+                                                Foreground="#666666"
+                                                VerticalAlignment="Center"
+                                                Text="长按或右键可保持选中该图形" />
+                                            <ui:FontIcon x:Name="BorderDrawShapePin"
+                                                Width="16"
+                                                Height="16"
+                                                HorizontalAlignment="Right"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
+                                                FontSize="16"
+                                                Foreground="{DynamicResource FloatBarForeground}"
+                                                Glyph="&#xe77a;"
+                                                MouseDown="Border_MouseDown"
+                                                MouseUp="SymbolIconPinBorderDrawShape_MouseUp" />
+                                        </Grid>
+                                        <!-- 5×5 宫格：每个图形项等大单元格，纵列对齐；末格留空 -->
+                                        <UniformGrid Rows="5" Columns="5" Width="225" Height="225" Margin="10,6,10,10">
+                                                <Border Tag="1" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image x:Name="ImageDrawLine"
+                                                        MouseDown="Image_MouseDown"
+                                                        MouseUp="Image_MouseUp"
+                                                            Source="{DynamicResource DrawShapeImageSource.Line}" />
+                                                </Border>
+                                                <Border Tag="8" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image x:Name="ImageDrawDashedLine"
+                                                        MouseDown="Image_MouseDown"
+                                                        MouseUp="Image_MouseUp"
+                                                            Source="{DynamicResource DrawShapeImageSource.DashedLine}" />
+                                                </Border>
+                                                <Border Tag="18" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image x:Name="ImageDrawDotLine"
+                                                        MouseDown="Image_MouseDown"
+                                                        MouseUp="Image_MouseUp"
+                                                            Source="{DynamicResource DrawShapeImageSource.DotLine}" />
+                                                </Border>
+                                                <Border Tag="2" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image x:Name="ImageDrawArrow"
+                                                        MouseDown="Image_MouseDown"
+                                                        MouseUp="Image_MouseUp"
+                                                            Source="{DynamicResource DrawShapeImageSource.ArrowLine}" />
+                                                </Border>
+                                                <Border Tag="15" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image x:Name="ImageDrawParallelLine"
+                                                        MouseDown="Image_MouseDown"
+                                                        MouseUp="Image_MouseUp"
+                                                            Source="{DynamicResource DrawShapeImageSource.ParallelLine}" />
+                                                </Border>
+                                                <Border Tag="11" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Coordinate1}" />
+                                                </Border>
+                                                <Border Tag="12" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Coordinate2}" />
+                                                </Border>
+                                                <Border Tag="13" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Coordinate3}" />
+                                                </Border>
+                                                <Border Tag="14" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Coordinate4}" />
+                                                </Border>
+                                                <Border Tag="17" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Coordinate5}" />
+                                                </Border>
+                                                <Border Tag="19" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.RectangleCenter}" />
+                                                </Border>
+                                                <Border Tag="5" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Circle}" />
+                                                </Border>
+                                                <Border Tag="10" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.DashedCircle}" />
+                                                </Border>
+                                                <Border Tag="16" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.EllipseCenter}" />
+                                                </Border>
+                                                <Border Tag="23" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.EllipseCenterWithFocalPoint}" />
+                                                </Border>
+                                                <Border Tag="24" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Hyperbola}" />
+                                                </Border>
+                                                <Border Tag="25" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.HyperbolaWithFocalPoint}" />
+                                                </Border>
+                                                <Border Tag="20" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Parabola}" />
+                                                </Border>
+                                                <Border Tag="22" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image
+                                                        MouseDown="Image_MouseDown"
+                                                        MouseUp="Image_MouseUp"
+                                                        RenderTransformOrigin="0.5,0.5"
+                                                        Source="{DynamicResource DrawShapeImageSource.ParabolaWithFocalPoint}">
+                                                        <Image.RenderTransform>
+                                                            <TransformGroup>
+                                                                <ScaleTransform />
+                                                                <SkewTransform />
+                                                                <RotateTransform Angle="90" />
+                                                                <TranslateTransform />
+                                                            </TransformGroup>
+                                                        </Image.RenderTransform>
+                                                    </Image>
+                                                </Border>
+                                                <Border Tag="21" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image
+                                                        MouseDown="Image_MouseDown"
+                                                        MouseUp="Image_MouseUp"
+                                                        RenderTransformOrigin="0.5,0.5"
+                                                        Source="{DynamicResource DrawShapeImageSource.Parabola2}">
+                                                        <Image.RenderTransform>
+                                                            <TransformGroup>
+                                                                <ScaleTransform />
+                                                                <SkewTransform />
+                                                                <RotateTransform Angle="90" />
+                                                                <TranslateTransform />
+                                                            </TransformGroup>
+                                                        </Image.RenderTransform>
+                                                    </Image>
+                                                </Border>
+                                                <Border Tag="3" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Rectangle}" />
+                                                </Border>
+                                                <Border Tag="6" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Cylinder}" />
+                                                </Border>
+                                                <Border Tag="7" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Cone}" />
+                                                </Border>
+                                                <Border Tag="9" CornerRadius="5" Background="Transparent" Margin="6" Padding="2">
+                                                    <Image MouseDown="Image_MouseDown" MouseUp="Image_MouseUp" Source="{DynamicResource DrawShapeImageSource.Cuboid}" />
+                                                </Border>
+                                            </UniformGrid>
+                                    </ikw:SimpleStackPanel>
+                                </Border>
+                            </Popup>
+
+                            <!--  文件菜单（UInk 导入导出 + 误迹查杀）：白卡三行，点外自动收起  -->
+                            <Popup x:Name="MorePalette"
+                                Placement="Custom"
+                                AllowsTransparency="True"
+                                StaysOpen="True"
+                                IsOpen="False"
+                                PopupAnimation="None">
+                                <Border x:Name="MorePaletteRoot"
+                                    MinWidth="208"
+                                    Background="{DynamicResource FloatBarBackgroundWithoutOpacity}"
+                                    BorderThickness="0"
+                                    CornerRadius="14">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="22" Opacity="0.22" ShadowDepth="7" Direction="270" />
+                                    </Border.Effect>
+                                    <ScrollViewer x:Name="MorePaletteScroll"
+                                        Background="Transparent"
+                                        MaxHeight="430"
+                                        VerticalScrollBarVisibility="Hidden"
+                                        HorizontalScrollBarVisibility="Disabled">
+                                    <ikw:SimpleStackPanel Margin="6" Spacing="2">
+                                        <Border x:Name="MoreRowSavePdf"
+                                            Padding="10,9"
+                                            Background="Transparent"
+                                            CornerRadius="8"
+                                            Cursor="Hand"
+                                            MouseLeftButtonUp="MoreRowSavePdf_MouseLeftButtonUp"
+                                            MouseEnter="MoreRow_MouseEnter"
+                                            MouseLeave="MoreRow_MouseLeave">
+                                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Width="16" FontSize="14" VerticalAlignment="Center" Text="⇩" Foreground="{DynamicResource FloatBarForeground}" />
+                                                <TextBlock FontSize="14" VerticalAlignment="Center" Text="另存为 PDF（含批注）" Foreground="{DynamicResource FloatBarForeground}" />
+                                            </ikw:SimpleStackPanel>
+                                        </Border>
+                                        <Border x:Name="MoreRowSaveWord"
+                                            Padding="10,9"
+                                            Background="Transparent"
+                                            CornerRadius="8"
+                                            Cursor="Hand"
+                                            MouseLeftButtonUp="MoreRowSaveWord_MouseLeftButtonUp"
+                                            MouseEnter="MoreRow_MouseEnter"
+                                            MouseLeave="MoreRow_MouseLeave">
+                                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Width="16" FontSize="14" VerticalAlignment="Center" Text="W" Foreground="{DynamicResource FloatBarForeground}" />
+                                                <TextBlock FontSize="14" VerticalAlignment="Center" Text="另存为 Word" Foreground="{DynamicResource FloatBarForeground}" />
+                                            </ikw:SimpleStackPanel>
+                                        </Border>
+                                        <Border x:Name="MoreRowSaveUink"
+                                            Padding="10,9"
+                                            Background="Transparent"
+                                            CornerRadius="8"
+                                            Cursor="Hand"
+                                            MouseLeftButtonUp="MoreRowSaveUink_MouseLeftButtonUp"
+                                            MouseEnter="MoreRow_MouseEnter"
+                                            MouseLeave="MoreRow_MouseLeave">
+                                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Width="16" FontSize="14" VerticalAlignment="Center" Text="U" Foreground="{DynamicResource FloatBarForeground}" />
+                                                <TextBlock FontSize="14" VerticalAlignment="Center" Text="另存为 UInk 墨迹" Foreground="{DynamicResource FloatBarForeground}" />
+                                            </ikw:SimpleStackPanel>
+                                        </Border>
+                                        <Border x:Name="MoreRowOpenUInk"
+                                            Padding="10,9"
+                                            Background="Transparent"
+                                            CornerRadius="8"
+                                            Cursor="Hand"
+                                            MouseLeftButtonUp="MoreRowOpenUInk_MouseLeftButtonUp"
+                                            MouseEnter="MoreRow_MouseEnter"
+                                            MouseLeave="MoreRow_MouseLeave">
+                                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Width="16" FontSize="14" VerticalAlignment="Center" Text="▣" Foreground="{DynamicResource FloatBarForeground}" />
+                                                <TextBlock FontSize="14" VerticalAlignment="Center" Text="打开 UInk（白板）" Foreground="{DynamicResource FloatBarForeground}" />
+                                            </ikw:SimpleStackPanel>
+                                        </Border>
+                                        <Border x:Name="MoreRowExport"
+                                            Padding="10,9"
+                                            Background="Transparent"
+                                            CornerRadius="8"
+                                            Cursor="Hand"
+                                            MouseLeftButtonUp="MoreRowExport_MouseLeftButtonUp"
+                                            MouseEnter="MoreRow_MouseEnter"
+                                            MouseLeave="MoreRow_MouseLeave">
+                                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Width="16" FontSize="14" VerticalAlignment="Center" Text="↓" Foreground="{DynamicResource FloatBarForeground}" />
+                                                <TextBlock FontSize="14" VerticalAlignment="Center" Text="导出 UInk 墨迹" Foreground="{DynamicResource FloatBarForeground}" />
+                                            </ikw:SimpleStackPanel>
+                                        </Border>
+                                        <Border x:Name="MoreRowImport"
+                                            Padding="10,9"
+                                            Background="Transparent"
+                                            CornerRadius="8"
+                                            Cursor="Hand"
+                                            MouseLeftButtonUp="MoreRowImport_MouseLeftButtonUp"
+                                            MouseEnter="MoreRow_MouseEnter"
+                                            MouseLeave="MoreRow_MouseLeave">
+                                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Width="16" FontSize="14" VerticalAlignment="Center" Text="↑" Foreground="{DynamicResource FloatBarForeground}" />
+                                                <TextBlock FontSize="14" VerticalAlignment="Center" Text="导入 UInk 墨迹" Foreground="{DynamicResource FloatBarForeground}" />
+                                            </ikw:SimpleStackPanel>
+                                        </Border>
+                                        <Border x:Name="MoreRowClean"
+                                            Padding="10,9"
+                                            Background="Transparent"
+                                            CornerRadius="8"
+                                            Cursor="Hand"
+                                            MouseLeftButtonUp="MoreRowClean_MouseLeftButtonUp"
+                                            MouseEnter="MoreRow_MouseEnter"
+                                            MouseLeave="MoreRow_MouseLeave">
+                                            <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Width="16" FontSize="14" VerticalAlignment="Center" Text="✦" Foreground="{DynamicResource FloatBarForeground}" />
+                                                <TextBlock FontSize="14" VerticalAlignment="Center" Text="误迹查杀（DDB）" Foreground="{DynamicResource FloatBarForeground}" />
+                                            </ikw:SimpleStackPanel>
+                                        </Border>
+                                        <Border Padding="10,6,10,8">
+                                            <TextBlock FontSize="11" TextWrapping="Wrap" MaxWidth="190" Foreground="{DynamicResource FloatBarForeground}" Opacity="0.62"
+                                                Text="UInk 是开放墨迹规范（.uink，Inkeys / ICC-CE 通用）。当前支持 UInk 1.0 / 1.1 核心级读写与 Inkeys 附加级读取（橡皮轨迹、Clear 区间与撤回）；保存时自动烘焙为低等级兼容文件，可选 1.0（兼容 ICC-CE）或 1.1（新标准，ICC-CE 会拒绝）。" />
+                                        </Border>
+                                    </ikw:SimpleStackPanel>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                            <Button x:Name="BtnMore"
+                            Width="30"
+                            Height="32"
+                                Margin="2,0,0,0"
+                                Padding="0"
+                                BorderThickness="0"
+                                Click="MoreIcon_Click"
+                                MouseEnter="ToolButton_MouseEnter" MouseLeave="ToolButton_MouseLeave">
+                                <Border x:Name="MoreCheckBorder" Width="30" Height="32"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    CornerRadius="5" Background="Transparent" Opacity="1">
+                                    <Grid>
+                                        <Border x:Name="MoreHoverOverlay" Background="Transparent" Visibility="Collapsed" CornerRadius="5" />
+                                        <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                            <TextBlock Width="30" Height="22" Margin="0,2,0,-2" FontSize="16" TextAlignment="Center" Text="⋯" Foreground="{DynamicResource FloatBarIconForeground}" />
+                                            <TextBlock
+                                                Margin="1,-1,0,0"
+                                                FontSize="8"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Text="更多"
+                                                TextAlignment="Center"
+                                                Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                        </ikw:SimpleStackPanel>
+                                        <Border x:Name="MoreAccentPill" Width="13" Height="3" CornerRadius="1.5"
+                                            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                            Background="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}" Visibility="Collapsed" />
+                                    </Grid>
+                                </Border>
+                            </Button>
+                            <Button
+                            Width="30"
+                            Height="32"
+                                Margin="2,0,0,0"
+                                Padding="0"
+                                BorderThickness="0"
+                                Click="UndoIcon_Click">
+                                <ikw:SimpleStackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                    <ui:FontIcon x:Name="Icon_Undo"
+                                        Width="30"
+                                        Height="22"
+                                        Margin="0,2,0,-2"
+                                        FontFamily="{StaticResource FluentIconFontFamily}"
+                                        FontSize="16"
+                                        Foreground="{DynamicResource FloatBarIconForeground}"
+                                        Glyph="&#xe7a7;" />
+                                    <TextBlock
+                                        Margin="1,-1,0,0"
+                                        FontSize="8"
+                                        Foreground="{DynamicResource FloatBarIconForeground}"
+                                        Text="撤销"
+                                        TextAlignment="Center"
+                                        Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                </ikw:SimpleStackPanel>
+                            </Button>
+                            <!--  画板入口（e929 图标 + "画板"文字；分割线已按需求移除）  -->
+                            <ikw:SimpleStackPanel Margin="2,0,0,0" Orientation="Horizontal">
+                                <Button
+                            Width="30"
+                            Height="32"
+                                    Padding="0"
+                                    BorderThickness="0"
+                                    Click="BoardIcon_Click">
+                                    <Border Margin="0,2">
+                                        <ikw:SimpleStackPanel Margin="0,-2,0,-2" HorizontalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                            <ic:FluentIcon Icon="Whiteboard" IconVariant="Regular" FontSize="20"
+                                                Width="30" Height="22" Margin="0,0,0,-2"
+                                                Foreground="{DynamicResource FloatBarIconForeground}" />
+                                            <TextBlock
+                                                Margin="0,0,0,-2"
+                                                FontSize="8"
+                                                Foreground="{DynamicResource FloatBarIconForeground}"
+                                                Text="画板"
+                                                TextAlignment="Center"
+                                                Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                        </ikw:SimpleStackPanel>
+                                    </Border>
+                                </Button>
+                            </ikw:SimpleStackPanel>
+                            <!--  PPT 全屏放映退出入口（仅 PPT 全屏模式下显示）  -->
+                            <Button x:Name="BtnPptExitFullscreen" Width="42" Height="32" Margin="2,0,0,0"
+                                    Padding="0" BorderThickness="0" Cursor="Hand" ToolTip="退出全屏放映"
+                                    Visibility="Collapsed" Click="PptExitFullscreen_Click">
+                                <Border Margin="0,2">
+                                    <ikw:SimpleStackPanel Margin="0,-2,0,-2" HorizontalAlignment="Center" Background="Transparent" Orientation="Vertical">
+                                        <ic:FluentIcon Icon="FullScreenMinimize" IconVariant="Regular" FontSize="20"
+                                            Width="30" Height="22" Margin="0,0,0,-2"
+                                            Foreground="{DynamicResource FloatBarIconForeground}" />
+                                        <TextBlock
+                                            Margin="0,0,0,-2"
+                                            FontSize="8"
+                                            Foreground="{DynamicResource FloatBarIconForeground}"
+                                            Text="退出全屏"
+                                            TextAlignment="Center"
+                                            Visibility="{Binding ElementName=FloatBarSelectIconTextBlock, Path=Visibility}" />
+                                    </ikw:SimpleStackPanel>
+                                </Border>
+                            </Button>
+            </ikw:SimpleStackPanel>
+        </ikw:SimpleStackPanel>
+    </Border>
+    </ikw:SimpleStackPanel>
+</Viewbox>
+
+        <!-- 独立拖动块：36×36 圆角方块，展开时显示九点、收起时显示当前工具首字；
+             单击收起/展开整条栏，按住拖动移动（撞边自动换向，靠近右下预设位置会吸附） -->
+        <Border
+            x:Name="FloatingBarHandle"
+            Width="36"
+            Height="36"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            Background="{DynamicResource FloatBarBackground}"
+            BorderThickness="0"
+            CornerRadius="5"
+            Cursor="SizeAll"
+            ToolTip="拖动移动 · 单击收起 / 展开"
+            MouseEnter="FloatingBarHandle_MouseEnter"
+            MouseLeave="FloatingBarHandle_MouseLeave"
+            MouseLeftButtonDown="FloatingBarHandle_MouseLeftButtonDown"
+            MouseLeftButtonUp="FloatingBarHandle_MouseLeftButtonUp"
+            MouseMove="FloatingBarHandle_MouseMove">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="8" Opacity="0.30" ShadowDepth="3" Direction="270" />
+            </Border.Effect>
+            <Border.RenderTransformOrigin>
+                <Point X="0.5" Y="0.5" />
+            </Border.RenderTransformOrigin>
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="HandlePressScale" ScaleX="1" ScaleY="1" />
+            </Border.RenderTransform>
+            <Grid>
+                <UniformGrid x:Name="HandleGripDots" Rows="3" Columns="3" Width="18" Height="18"
+                             HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                    <Ellipse Width="2.6" Height="2.6" Fill="{DynamicResource FloatBarForeground}" Opacity="0.5" />
+                </UniformGrid>
+                <!-- 收起态：显示当前工具的图标（笔 / 橡皮 / 选择 / 激光），比单字更好认 -->
+                <Grid x:Name="HandleToolGlyph" HorizontalAlignment="Center" VerticalAlignment="Center"
+                      Width="20" Height="20" Visibility="Collapsed">
+                    <ui:FontIcon x:Name="HandleGlyphPen"
+                                 FontFamily="{StaticResource FluentIconFontFamily}"
+                                 FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource FloatBarForeground}"
+                                 Glyph="&#xee56;" />
+                    <ui:FontIcon x:Name="HandleGlyphEraser"
+                                 FontFamily="{StaticResource FluentIconFontFamily}"
+                                 FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource FloatBarForeground}"
+                                 Glyph="&#xe75c;" Visibility="Collapsed" />
+                    <ui:FontIcon x:Name="HandleGlyphSelect"
+                                 FontFamily="{StaticResource FluentIconFontFamily}"
+                                 FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource FloatBarForeground}"
+                                 Glyph="&#xe958;" Visibility="Collapsed" />
+                    <Grid x:Name="HandleGlyphLaser" Width="20" Height="20" Visibility="Collapsed">
+                        <Ellipse Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#FF2E40" />
+                        <Ellipse Width="4.4" Height="4.4" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#FFFFFF" />
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 预设位置提示（拖动靠近右下角时出现） -->
+        <Border
+            x:Name="FloatingBarSnapHint"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            Padding="8,5"
+            Background="#FFFFFF"
+            CornerRadius="5"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="8" Opacity="0.22" ShadowDepth="2" Direction="270" />
+            </Border.Effect>
+            <TextBlock FontSize="12" Foreground="#1A1A1A" Text="预设位置" />
+        </Border>
+
+        <!-- 激光笔轨迹层：整窗铺满、不拦输入（IsHitTestVisible=False），只画发光轨迹 -->
+        <c:LaserPointerOverlay x:Name="LaserLayer" Visibility="Visible" />
+
+        <!-- 吸管取色层：整窗铺满的透明十字层，移动实时预览、左键确认、右键取消 -->
+        <Grid
+            x:Name="EyedropperLayer"
+            Background="Transparent"
+            Cursor="Cross"
+            MouseLeftButtonUp="EyedropperLayer_MouseLeftButtonUp"
+            MouseMove="EyedropperLayer_MouseMove"
+            MouseRightButtonUp="EyedropperLayer_MouseRightButtonUp"
+            Visibility="Collapsed">
+            <Border
+                x:Name="EyedropperPreview"
+                Width="44"
+                Height="44"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Background="White"
+                BorderBrush="White"
+                BorderThickness="2"
+                CornerRadius="8"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="8" Opacity="0.5" ShadowDepth="2" />
+                </Border.Effect>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

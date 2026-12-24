@@ -1,0 +1,697 @@
+﻿using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using SchoolPdf.Models;
+using iNKORE.UI.WPF.Modern.Controls;
+
+namespace SchoolPdf.Services;
+
+/// <summary>应用更新状态区的六种状态。</summary>
+public enum UpdateState
+{
+    /// <summary>已是最新（ArrowSync，无进度条）。</summary>
+    UpToDate,
+    /// <summary>正在检查最新版本（ApprovalsApp，不确定进度条）。</summary>
+    Checking,
+    /// <summary>正在下载最新版本（ArrowDownload，确定进度条）。</summary>
+    Downloading,
+    /// <summary>更新发生错误（ErrorCircle，错误进度条）。</summary>
+    Error,
+    /// <summary>已关闭自动更新（Pause，中断进度条）。</summary>
+    AutoUpdateOff,
+    /// <summary>已下载最新版本（ArrowClockwise，无进度条，按钮=立即更新）。</summary>
+    ReadyToInstall,
+}
+
+/// <summary>检查结果：新版本号（去 v 前缀）+ 对应架构安装包下载地址 + Release 正文 + 是否 Pre-release。</summary>
+public sealed record UpdateCheckResult(string Version, string AssetUrl, string ReleaseBody, bool IsPrerelease);
+
+/// <summary>更新服务（版本源 = GitHub Releases API，结构抄 ICA AutoUpdateHelper）：
+/// 检查版本 → 低优先级后台下载安装包 → 状态机/进度通知 → 启动安装器。
+/// 状态与进度为进程内静态共享，供设置页与 MainWindow 共同订阅。</summary>
+public static class UpdateService
+{
+    /// <summary>稳定通道：本仓库正式 Release。</summary>
+    private const string StableReleasesApiUrl =
+        "https://api.github.com/repos/me13354091017/SCHOOL_TOOLS_APP/releases";
+
+    /// <summary>测试通道：本仓库 Pre-release 测试版。</summary>
+    private const string TestReleasesApiUrl =
+        "https://api.github.com/repos/me13354091017/SCHOOL_TOOLS_APP/releases";
+
+    private static readonly TimeSpan DownloadIdleTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>共享 HttpClient（超时关闭，各请求自行用 CancellationToken 限时）。</summary>
+    private static readonly HttpClient Client = new() { Timeout = Timeout.InfiniteTimeSpan };
+
+    private static bool _busy;
+
+    /// <summary>当前状态机状态（仅 UI 线程读写）。</summary>
+    public static UpdateState State { get; private set; } = UpdateState.UpToDate;
+
+    /// <summary>下载进度百分比（0~100）。</summary>
+    public static double DownloadProgress { get; private set; }
+
+    /// <summary>最近一次错误的中文原因（Error 态副标题）。</summary>
+    public static string ErrorMessage { get; private set; } = "";
+
+    /// <summary>待下载/待安装的新版本号（Downloading 态副标题显示，无 v 前缀）。</summary>
+    public static string PendingVersion { get; private set; } = "";
+
+    /// <summary>状态变化通知（UI 线程触发）。</summary>
+    public static event Action? StateChanged;
+
+    /// <summary>下载进度变化通知（UI 线程触发）。</summary>
+    public static event Action? ProgressChanged;
+
+    /// <summary>本进程是否已启动过安装器（「立即更新」启动后退出时不再触发静默安装）。</summary>
+    public static bool InstallLaunched { get; private set; }
+
+    static UpdateService()
+    {
+        // GitHub API 必带 User-Agent，否则 403。
+        Client.DefaultRequestHeaders.UserAgent.ParseAdd("SCHOOL_TOOLS");
+        Client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+    }
+
+    // ══════════ 路径 ══════════
+
+    /// <summary>本机架构对应的安装包资产名（SCHOOL_TOOLS_x64_setup.exe 等）。</summary>
+    public static string SetupFileName => $"SCHOOL_TOOLS_{GetArchitecture()}_setup.exe";
+
+    /// <summary>更新包目录：优先当前用户安装目录下的 Updates，目录不可写时回退到应用目录和用户数据目录。</summary>
+    private static readonly Lazy<string> UpdateDirectory = new(ResolveUpdateDirectory);
+
+    /// <summary>下载的安装包路径（默认当前用户安装目录\Updates，逐级回退到用户数据目录）。</summary>
+    public static string GetSetupPath() => Path.Combine(UpdateDirectory.Value, SetupFileName);
+
+    /// <summary>已存在的待装包路径：优先当前目录，兼容旧版本留在应用目录或用户数据目录的包。</summary>
+    public static string? GetExistingSetupPath()
+    {
+        var primary = GetSetupPath();
+        if (File.Exists(primary))
+            return primary;
+
+        var appPath = Path.Combine(AppContext.BaseDirectory, "Updates", SetupFileName);
+        if (File.Exists(appPath))
+            return appPath;
+
+        var legacy = Path.Combine(AppDataPaths.DataDirectory, "Updates", SetupFileName);
+        return File.Exists(legacy) ? legacy : null;
+    }
+
+    private static string ResolveUpdateDirectory()
+    {
+        // 当前用户安装目录：C:\Users\<用户>\AppData\Local\Programs\SCHOOL_TOOLS
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            var installedDirectory = Path.Combine(localAppData, "Programs", "SCHOOL_TOOLS");
+            if (Directory.Exists(installedDirectory))
+            {
+                var installedUpdates = Path.Combine(installedDirectory, "Updates");
+                if (TryPrepareDirectory(installedUpdates, out _))
+                {
+                    ConsoleLog.Write("应用更新", $"更新包目录: {installedUpdates}");
+                    return installedUpdates;
+                }
+            }
+        }
+
+        var appUpdates = Path.Combine(AppContext.BaseDirectory, "Updates");
+        if (TryPrepareDirectory(appUpdates, out _))
+        {
+            ConsoleLog.Write("应用更新", $"更新包目录: {appUpdates}");
+            return appUpdates;
+        }
+
+        var dataUpdates = Path.Combine(AppDataPaths.DataDirectory, "Updates");
+        if (TryPrepareDirectory(dataUpdates, out var dataError))
+        {
+            ConsoleLog.Write("应用更新", $"安装目录不可写，更新包改存: {dataUpdates}");
+            return dataUpdates;
+        }
+
+        var tempUpdates = Path.Combine(Path.GetTempPath(), "SCHOOL_TOOLS", "Updates");
+        Directory.CreateDirectory(tempUpdates);
+        ConsoleLog.Write("应用更新",
+            $"更新包目录均不可写，改用临时目录: {tempUpdates}，原因={dataError}");
+        return tempUpdates;
+    }
+
+    private static bool TryPrepareDirectory(string directory, out string? error)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var probe = Path.Combine(directory, ".write-test-" + Guid.NewGuid().ToString("N"));
+            using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write,
+                       FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                stream.WriteByte(0);
+            }
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static string GetArchitecture() => RuntimeInformation.ProcessArchitecture switch
+    {
+        System.Runtime.InteropServices.Architecture.X86 => "x86",
+        System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+        _ => "x64",
+    };
+
+    /// <summary>csproj 的 InformationalVersion 原文（SDK 可能追加 +提交哈希，读取时剥离）。</summary>
+    private static string InformationalVersionText
+    {
+        get
+        {
+            var info = Assembly.GetExecutingAssembly()
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (string.IsNullOrWhiteSpace(info))
+                return "";
+            var plus = info.IndexOf('+');
+            return (plus >= 0 ? info[..plus] : info).Trim();
+        }
+    }
+
+    /// <summary>当前版本号（取 InformationalVersion，保留四位与 -Beta/-Dev 后缀；
+    /// 属性缺失时回退四段程序集版本）。</summary>
+    public static string CurrentVersion
+    {
+        get
+        {
+            var info = InformationalVersionText;
+            return string.IsNullOrEmpty(info)
+                ? (Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0, 0)).ToString()
+                : info;
+        }
+    }
+
+    /// <summary>参与比较的数值版本（剥离 -Beta/-Dev 后缀；缺失时回退程序集版本）。</summary>
+    private static Version LocalVersion
+    {
+        get
+        {
+            var core = StripSuffix(CurrentVersion);
+            return Version.TryParse(core, out var v)
+                ? v
+                : Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0);
+        }
+    }
+
+    /// <summary>去掉 +构建元数据与 -Beta/-Dev 等后缀，只留数字部分。</summary>
+    private static string StripSuffix(string version)
+    {
+        var plus = version.IndexOf('+');
+        if (plus >= 0) version = version[..plus];
+        var dash = version.IndexOf('-');
+        return dash >= 0 ? version[..dash] : version;
+    }
+
+    /// <summary>补足为四段（Build/Revision 缺省按 0），使三段 tag 与四段版本可比较。</summary>
+    private static Version NormalizeVersion(Version v) =>
+        new(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0));
+
+    /// <summary>解析 Release tag（去 v/V 前缀），同时取出 -beta.N 这类测试构建标签。</summary>
+    private static bool TryParseTag(string tag, out Version version, out string? prereleaseLabel)
+    {
+        var raw = tag.Trim(' ');
+        if (raw.StartsWith('v') || raw.StartsWith('V'))
+            raw = raw[1..];
+        var plus = raw.IndexOf('+');
+        if (plus >= 0) raw = raw[..plus];
+        var dash = raw.IndexOf('-');
+        prereleaseLabel = dash >= 0 ? raw[(dash + 1)..] : null;
+        if (Version.TryParse(dash >= 0 ? raw[..dash] : raw, out var parsed))
+        {
+            version = parsed;
+            return true;
+        }
+        version = new Version(0, 0);
+        prereleaseLabel = null;
+        return false;
+    }
+
+    /// <summary>本地版本里的测试构建标签（稳定版为 null）。</summary>
+    private static string? LocalPrereleaseLabel
+    {
+        get
+        {
+            var v = CurrentVersion;
+            var dash = v.IndexOf('-');
+            return dash >= 0 ? v[(dash + 1)..] : null;
+        }
+    }
+
+    /// <summary>测试通道内比较同一数字版本的构建序号：beta.2 比 beta.1 新；稳定版本视为无标签。</summary>
+    private static bool IsNewerPrereleaseBuild(string? remoteLabel, string? localLabel)
+    {
+        if (string.IsNullOrWhiteSpace(remoteLabel))
+            return false;
+        if (string.IsNullOrWhiteSpace(localLabel))
+            return true;
+
+        static int TailNumber(string label)
+        {
+            var dot = label.LastIndexOf('.');
+            return dot >= 0 && int.TryParse(label[(dot + 1)..], out var n) ? n : 0;
+        }
+
+        var remoteNumber = TailNumber(remoteLabel);
+        var localNumber = TailNumber(localLabel);
+        if (remoteNumber != 0 || localNumber != 0)
+            return remoteNumber > localNumber;
+        return string.Compare(remoteLabel, localLabel, StringComparison.OrdinalIgnoreCase) > 0;
+    }
+
+    // ══════════ 状态机 ══════════
+
+    /// <summary>启动时按设置/待安装标记初始化状态（待装包存在 → ReadyToInstall，否则 UpToDate；
+    /// 自动检查开关的影响由设置页渲染时映射，服务不感知）。</summary>
+    public static void Initialize(AppSettings s)
+    {
+        if (!string.IsNullOrEmpty(s.DownloadedUpdateVersion) && GetExistingSetupPath() is not null)
+        {
+            PendingVersion = s.DownloadedUpdateVersion;
+            State = UpdateState.ReadyToInstall;
+        }
+        else
+        {
+            State = UpdateState.UpToDate;
+        }
+        ConsoleLog.Write("应用更新", $"初始化状态: 状态={State}, 待装版本={(string.IsNullOrEmpty(s.DownloadedUpdateVersion) ? "无" : s.DownloadedUpdateVersion)}");
+    }
+
+    private static void SetState(UpdateState state)
+    {
+        ConsoleLog.Write("应用更新", $"状态流转: {State} → {state}");
+        State = state;
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>是否存在已下载待安装的更新包（退出自动安装的触发条件）。</summary>
+    public static bool HasPendingInstall(AppSettings s) =>
+        !string.IsNullOrEmpty(s.DownloadedUpdateVersion) && GetExistingSetupPath() is not null;
+
+    /// <summary>启动自清理：待装版本不高于当前版本（说明已装完）时清空标记并存盘，避免重复安装。</summary>
+    public static void CleanupInstalledMarker(AppSettings s)
+    {
+        if (string.IsNullOrEmpty(s.DownloadedUpdateVersion))
+            return;
+        if (!TryParseTag(s.DownloadedUpdateVersion, out var pending, out var pendingLabel))
+            return;
+
+        var compare = NormalizeVersion(pending).CompareTo(NormalizeVersion(LocalVersion));
+        if (compare < 0 || (compare == 0 && !IsNewerPrereleaseBuild(pendingLabel, LocalPrereleaseLabel)))
+        {
+            ConsoleLog.Write("应用更新", $"清理已装标记: 版本={s.DownloadedUpdateVersion} ≤ 当前={CurrentVersion}");
+            s.DownloadedUpdateVersion = "";
+            SettingsService.Save(s);
+        }
+    }
+
+    /// <summary>更新通道/代理变更后使已下载待装包失效：清空标记（调用方负责存盘）并回到 UpToDate 态。</summary>
+    public static void InvalidatePendingInstall(AppSettings s)
+    {
+        if (string.IsNullOrEmpty(s.DownloadedUpdateVersion))
+            return;
+        ConsoleLog.Write("应用更新", $"通道变更清包: 版本={s.DownloadedUpdateVersion}");
+        s.DownloadedUpdateVersion = "";
+        PendingVersion = "";
+        if (State == UpdateState.ReadyToInstall)
+            SetState(UpdateState.UpToDate);
+    }
+
+    // ══════════ 检查 ══════════
+
+    /// <summary>按更新通道取 Release 源：稳定通道读主仓库，测试通道读独立测试仓库。</summary>
+    private static string ReleasesApiUrl(AppSettings s) =>
+        s.UpdateChannel == 1 ? TestReleasesApiUrl : StableReleasesApiUrl;
+
+    /// <summary>拉取指定 Releases API（带代理前缀）。</summary>
+    private static async Task<JsonArray> FetchReleasesAsync(string apiUrl, AppSettings s, CancellationToken ct)
+    {
+        var url = (s.UpdateProxy ?? "") + apiUrl;
+        using var response = await Client.GetAsync(url, ct);
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync(ct);
+        return JsonNode.Parse(json) as JsonArray ?? new JsonArray();
+    }
+
+    /// <summary>拉取当前通道对应的 Releases 列表。</summary>
+    private static Task<JsonArray> FetchReleasesAsync(AppSettings s, CancellationToken ct) =>
+        FetchReleasesAsync(ReleasesApiUrl(s), s, ct);
+
+    /// <summary>取 JSON 字符串字段（缺失/JSON null/非字符串返回空串）。</summary>
+    private static string GetString(JsonObject o, string key) =>
+        o[key] is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : "";
+
+    /// <summary>调 GitHub Releases API 比较版本号；有更新返回结果，无更新返回 null。</summary>
+    /// <exception cref="InvalidOperationException">Release 中缺少本机架构安装包。</exception>
+    public static async Task<UpdateCheckResult?> CheckForUpdatesAsync(AppSettings s, CancellationToken ct)
+    {
+        var releases = await FetchReleasesAsync(s, ct);
+
+        foreach (var item in releases.OfType<JsonObject>())
+        {
+            var isPrerelease = item["prerelease"] is JsonValue pv && pv.TryGetValue(out bool pre) && pre;
+            if (s.UpdateChannel == 0 && isPrerelease)   // 稳定通道跳过 Pre-release
+                continue;
+
+            var tag = GetString(item, "tag_name");
+            if (!TryParseTag(tag, out var remote, out var prereleaseLabel))
+                continue;                               // 列表按发布时间倒序，第一个可解析的即通道最新版
+
+            var compare = NormalizeVersion(remote).CompareTo(NormalizeVersion(LocalVersion));
+            if (compare < 0)
+                return null;                            // 已是最新
+            if (compare == 0
+                && (s.UpdateChannel == 0 || !IsNewerPrereleaseBuild(prereleaseLabel, LocalPrereleaseLabel)))
+                return null;                            // 稳定通道同版本不更新；测试通道同构建也不重复更新
+
+            var assetUrl = FindAsset(item, SetupFileName)
+                ?? throw new InvalidOperationException($"版本 {tag} 未提供 {SetupFileName} 安装包");
+            var body = GetString(item, "body");
+            return new UpdateCheckResult(tag.TrimStart('v', 'V'), assetUrl, body, isPrerelease);
+        }
+
+        return null;
+    }
+
+    private static string? FindAsset(JsonObject release, string fileName)
+    {
+        if (release["assets"] is not JsonArray assets) return null;
+        foreach (var asset in assets.OfType<JsonObject>())
+        {
+            if (GetString(asset, "name") != fileName) continue;
+            return asset["browser_download_url"] is JsonValue u && u.TryGetValue(out string? url) ? url : null;
+        }
+        return null;
+    }
+
+    /// <summary>取指定版本 Release 的更新日志正文（供更新日志弹窗）；测试通道找不到时回退主仓库稳定版。</summary>
+    public static async Task<string?> GetReleaseNotesAsync(AppSettings s, string version, CancellationToken ct = default)
+    {
+        var releases = await FetchReleasesAsync(s, ct);
+        var notes = FindReleaseNotes(releases, version);
+        if (notes != null || s.UpdateChannel == 0)
+            return notes;
+
+        // 测试仓库只放预发布版；已装稳定版的更新日志仍在主仓库。
+        var stable = await FetchReleasesAsync(StableReleasesApiUrl, s, ct);
+        return FindReleaseNotes(stable, version);
+    }
+
+    private static string? FindReleaseNotes(JsonArray releases, string version)
+    {
+        foreach (var item in releases.OfType<JsonObject>())
+        {
+            var tag = GetString(item, "tag_name");
+            if (string.Equals(tag.TrimStart('v', 'V'), version, StringComparison.OrdinalIgnoreCase)
+                || (TryParseTag(tag, out var tagVer, out _)
+                    && Version.TryParse(StripSuffix(version), out var localVer)
+                    && NormalizeVersion(tagVer) == NormalizeVersion(localVer)))
+                return GetString(item, "body");
+        }
+        return null;
+    }
+
+    // ══════════ 下载 ══════════
+
+    /// <summary>低优先级后台线程流式下载安装包到 Data\Updates\，按字节回报进度；失败删除半截文件。</summary>
+    public static async Task DownloadAsync(UpdateCheckResult r, AppSettings s, IProgress<double>? progress, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(DownloadIdleTimeout);
+        var token = timeout.Token;
+        var url = (s.UpdateProxy ?? "") + r.AssetUrl;
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        var target = GetSetupPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+
+        long total = response.Content.Headers.ContentLength ?? -1;
+        long done = 0;
+        double lastReported = -1;
+        var buffer = new byte[81920];
+
+        try
+        {
+            await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            await using var destination = new FileStream(target, FileMode.Create, FileAccess.Write,
+                FileShare.None, buffer.Length, useAsync: true);
+            while (true)
+            {
+                timeout.CancelAfter(DownloadIdleTimeout);
+                int read = await source.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+                if (read == 0)
+                    break;
+
+                await destination.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                done += read;
+                if (total > 0)
+                {
+                    var percent = Math.Floor(done * 100.0 / total);
+                    if (percent != lastReported)
+                    {
+                        lastReported = percent;
+                        progress?.Report(percent);
+                    }
+                }
+            }
+            progress?.Report(100);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            try { File.Delete(target); } catch { /* 半截文件清理失败不阻塞 */ }
+            throw new TimeoutException("更新包下载超时，请检查网络后重试。");
+        }
+        catch
+        {
+            try { File.Delete(target); } catch { /* 半截文件清理失败不阻塞 */ }
+            throw;
+        }
+    }
+
+    // ══════════ 主流程（手动检查与启动自动检查共用）══════════
+
+    /// <summary>检查 → 下载 → 状态流转的完整流程。</summary>
+    /// <param name="s">当前设置（检查时间/待装标记经此存盘）。</param>
+    /// <param name="manual">true=设置页手动检查（失败弹通知）；false=启动自动检查（失败静默记日志）。</param>
+    /// <param name="notify">浮动通知回调（开始下载/下载完成始终播报，仅失败分手动自动）。</param>
+    public static async Task RunCheckAndDownloadAsync(AppSettings s, bool manual, Action<string, InfoBarSeverity>? notify)
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        try
+        {
+            ConsoleLog.Write("应用更新", $"检查开始: 手动={manual}, 通道={(s.UpdateChannel == 0 ? "稳定" : "测试仓库")}, 代理={(string.IsNullOrEmpty(s.UpdateProxy) ? "无" : s.UpdateProxy)}");
+            SetState(UpdateState.Checking);
+
+            UpdateCheckResult? result;
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                result = await CheckForUpdatesAsync(s, timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                Fail("连接 GitHub 超时", manual, notify);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Fail(FriendlyReason(ex), manual, notify);
+                return;
+            }
+
+            s.LastUpdateCheckTime = DateTime.Now.ToString("yyyy/M/d HH:mm:ss");
+            SettingsService.Save(s);
+
+            if (result == null)
+            {
+                ConsoleLog.Write("应用更新", $"检查结果: 已是最新, 当前版本={CurrentVersion}");
+                SetState(UpdateState.UpToDate);
+                return;
+            }
+
+            PendingVersion = result.Version;
+            ConsoleLog.Write("应用更新", $"检查结果: 发现新版本={result.Version}, 预发布={result.IsPrerelease}");
+
+            // 包已在（同版本）：不重复下载，直接进入待安装态。
+            if (s.DownloadedUpdateVersion == result.Version && GetExistingSetupPath() is not null)
+            {
+                ConsoleLog.Write("应用更新", $"跳过下载: 包已存在, 版本={result.Version}");
+                SetState(UpdateState.ReadyToInstall);
+                return;
+            }
+
+            notify?.Invoke("正在下载最新版本", InfoBarSeverity.Success);
+            DownloadProgress = 0;
+            SetState(UpdateState.Downloading);
+
+            try
+            {
+                var progress = new Progress<double>(p =>
+                {
+                    DownloadProgress = p;
+                    ProgressChanged?.Invoke();
+                });
+                await DownloadAsync(result, s, progress, CancellationToken.None);
+            }
+            catch (OperationCanceledException)
+            {
+                Fail("下载已取消", manual, notify);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Fail(FriendlyReason(ex), manual, notify);
+                return;
+            }
+
+            s.DownloadedUpdateVersion = result.Version;
+            SettingsService.Save(s);
+            ConsoleLog.Write("应用更新", $"下载完成: 文件={GetSetupPath()}, 大小={Math.Round(new FileInfo(GetSetupPath()).Length / 1048576.0, 1)} MB");
+            notify?.Invoke("已下载最新版本更新包，关闭应用以完成更新", InfoBarSeverity.Success);
+            SetState(UpdateState.ReadyToInstall);
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        void Fail(string reason, bool show, Action<string, InfoBarSeverity>? notifyCallback)
+        {
+            ErrorMessage = reason;
+            ConsoleLog.Write("应用更新", $"检查失败: 原因={reason}, 手动={show}");
+            SetState(UpdateState.Error);
+            if (show)
+                notifyCallback?.Invoke($"更新失败：{reason}", InfoBarSeverity.Error);
+        }
+    }
+
+    /// <summary>网络/IO 异常 → 用户可读的中文原因。</summary>
+    private static string FriendlyReason(Exception ex) => ex switch
+    {
+        HttpRequestException => "无法连接到 GitHub（网络错误）",
+        TaskCanceledException => "连接超时",
+        TimeoutException => ex.Message,
+        IOException => "下载中断（网络错误）",
+        InvalidOperationException => ex.Message,     // 资产缺失等带说明的业务异常
+        _ => ex.Message,
+    };
+
+    // ══════════ 安装 ══════════
+
+    /// <summary>启动安装包：restart=true → "/SILENT /restart=1"（立即更新：显示进度窗口，装完拉起应用）；
+    /// restart=false → "/VERYSILENT"（退出自动更新：完全不显示窗口，装完不重启）。
+    /// 等待所有实例退出与防多开由 Inno Setup 实现（PrepareToInstall 轮询 / [Code] CreateMutex）。</summary>
+    public static void StartInstall(string setupPath, bool restart)
+    {
+        InstallLaunched = true;
+        ConsoleLog.Write("应用更新", $"启动安装器: 文件={setupPath}, restart={restart}");
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = setupPath,
+            Arguments = restart ? "/SILENT /restart=1" : "/VERYSILENT",
+            UseShellExecute = true,
+        });
+    }
+
+    // ══════════ 实例关闭与安装接管 ══════════
+
+    /// <summary>跨进程「安装已接管」命名互斥体名：点击立即更新的实例先持有它，
+    /// 其他实例退出时据此跳过退出自动安装，避免抢先启动 /VERYSILENT 安装器。</summary>
+    private const string InstallClaimMutexName = "SCHOOL_TOOLS_Updating";
+
+    /// <summary>本进程持有的接管句柄（从不显式释放，进程退出由系统回收）。</summary>
+    private static Mutex? _installClaim;
+
+    /// <summary>声明本进程接管本次安装（在关闭其他实例之前调用）。</summary>
+    public static void ClaimInstall()
+    {
+        ConsoleLog.Write("应用更新", "接管安装标记: 已声明");
+        _installClaim = new Mutex(true, InstallClaimMutexName, out _);
+    }
+
+    /// <summary>是否有「其他」实例已接管安装（本实例接管的返回 false，
+    /// 本实例自己的退出兜底仍由 InstallLaunched 判断）。</summary>
+    public static bool IsInstallClaimedByOther()
+    {
+        if (_installClaim != null)
+            return false;
+        try
+        {
+            if (Mutex.TryOpenExisting(InstallClaimMutexName, out var m))
+            {
+                m.Dispose();
+                return true;
+            }
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>优雅关闭除本实例外的全部 SchoolPdf 实例（CloseMainWindow 发 WM_CLOSE），
+    /// 每 250ms 轮询等待退出，上限 30 秒；关不掉的不强杀，
+    /// 交由安装器 PrepareToInstall 继续等待（60 秒超时中止为既有行为）。</summary>
+    public static async Task CloseOtherInstancesAsync()
+    {
+        var self = Environment.ProcessId;
+        int others = 0;
+
+        foreach (var p in Process.GetProcessesByName("SCHOOL_TOOLS"))
+        {
+            using (p)
+            {
+                if (p.Id == self) continue;
+                others++;
+                try { p.CloseMainWindow(); } catch { /* 进程刚好退出 */ }
+            }
+        }
+
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(250);
+            if (!OtherInstanceAlive())
+            {
+                ConsoleLog.Write("应用更新", $"关闭其他实例: 数量={others}, 全部退出=True");
+                return;
+            }
+        }
+
+        ConsoleLog.Write("应用更新", $"关闭其他实例: 数量={others}, 全部退出=False, 等待=30秒");
+
+        bool OtherInstanceAlive()
+        {
+            foreach (var q in Process.GetProcessesByName("SCHOOL_TOOLS"))
+            {
+                using (q)
+                {
+                    try { if (q.Id != self) return true; } catch { /* 已退出，取不到 Id */ }
+                }
+            }
+            return false;
+        }
+    }
+}

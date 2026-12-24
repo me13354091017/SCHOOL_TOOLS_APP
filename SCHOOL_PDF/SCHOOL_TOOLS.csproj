@@ -1,0 +1,65 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifiers>win-x64;win-x86;win-arm64</RuntimeIdentifiers>
+  <AssemblyName>SCHOOL_TOOLS</AssemblyName>
+  <RootNamespace>SchoolPdf</RootNamespace>
+  <Product>SCHOOL_TOOLS</Product>
+  <Authors>周之尧</Authors>
+  <Company>SCHOOL Tools</Company>
+  <AssemblyVersion>1.0.0.0</AssemblyVersion>
+  <FileVersion>1.0.0.0</FileVersion>
+  <InformationalVersion>1.0.0</InformationalVersion>
+  <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  <!-- 发表时预编译（跨平台 R2R）：WPF 冷启动大量时间花在框架代码 JIT 上，
+       预编译后首次窗口出现、首次打开 PDF 都能快一截；代价是安装包略大（约 +15~25MB）。 -->
+  <PublishReadyToRun>true</PublishReadyToRun>
+	<ApplicationIcon>Resources\app.ico</ApplicationIcon>
+	</PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />
+    <PackageReference Include="FluentIcons.Wpf" Version="2.1.345" />
+    <PackageReference Include="iNKORE.UI.WPF.Modern" Version="0.11.0" />
+    <PackageReference Include="Sage.MarkdownRenderer" Version="1.0.0.10" />
+    <PackageReference Include="Carrot.UI.ColorPicker" Version="0.2.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.14" />
+    <PackageReference Include="KillerPdf.Engine" Version="1.9.8" />
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 墨迹工具栏资源（抄 Ink-Canvas：图标字体 + 激活态勾选背景/勾标） -->
+    <Resource Include="Resources\Segoe Fluent Icons.ttf" />
+    <Resource Include="Resources\Icons-png\check-box-background.png" />
+    <Resource Include="Resources\Icons-png\checked-white.png" />
+    <Resource Include="Resources\Icons-png\checked-black.png" />
+    <Resource Include="Resources\dependencies.g.json" />
+    <Resource Include="LICENSE" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 应用图标（exe=ApplicationIcon；标题栏=Window.Icon 用 ico，多尺寸帧标题栏直接取 16px）
+         pdf.ico：文件关联图标（复制到输出目录，供用户手动设置关联时引用） -->
+    <Resource Include="Resources\app.ico" />
+    <Content Include="Resources\pdf.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Resources\Ocr\*.traineddata" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Resources\Fonts\NotoSansCJKsc-Regular.otf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
