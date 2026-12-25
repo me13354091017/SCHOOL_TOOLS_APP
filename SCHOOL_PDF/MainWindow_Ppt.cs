@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -8,8 +9,10 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SchoolPdf.Controls;
@@ -58,6 +61,25 @@ public partial class MainWindow
     private bool _pptPresentationWasFullscreen;
     private bool _pptPresentationOwnsFullscreen;
     private bool _pptPreviewOpen;
+
+    // 幻灯片切换（p:transition）动画状态：上一页位图覆盖层 + 新页平移/缩放/裁剪动画
+    private readonly TranslateTransform _pptOldTranslate = new();
+    private readonly TranslateTransform _pptNewTranslate = new();
+    private readonly ScaleTransform _pptOldScale = new(1, 1);
+    private readonly ScaleTransform _pptNewScale = new(1, 1);
+    private readonly DispatcherTimer _pptTransitionTimer = new();
+    private RectangleGeometry? _pptOldClipGeometry;
+    private int _pptTransitionVersion;
+    private bool _pptTransitionPlaying;
+
+    // PPT 侧车（.uink）保存：页面墨迹集合 → 幻灯片索引；脏页去抖后由主窗口保存定时器统一落盘
+    private InkStoreService? _pptInkStore;
+    private readonly Dictionary<StrokeCollection, int> _pptStrokePageIndex = new();
+    private readonly HashSet<int> _dirtyPptPages = new();
+    private int _pptInitialSlideIndex;
+
+    // 非鼠标模式 PPT 触屏书写：直接吃 Touch 事件，逐指交给 PptInkCanvas 控制器自绘/提交
+    private readonly Dictionary<int, TouchInkSession> _pptTouchInkSessions = new();
 
     private sealed class PptLayerVisual
     {
@@ -136,6 +158,16 @@ public partial class MainWindow
             new StylusEventHandler(PptWorkspace_PreviewStylusUp), true);
         PptAnnotationHost.SizeChanged += (_, _) => UpdatePptAnnotationScale();
         PptWorkspace.SizeChanged += (_, _) => UpdatePptAnnotationScale();
+        PptAnnotationHost.RenderTransformOrigin = new Point(0.5, 0.5);
+        PptAnnotationHost.RenderTransform = new TransformGroup { Children = { _pptNewScale, _pptNewTranslate } };
+        PptTransitionOldImage.RenderTransformOrigin = new Point(0.5, 0.5);
+        PptTransitionOldImage.RenderTransform = new TransformGroup { Children = { _pptOldScale, _pptOldTranslate } };
+        _pptTransitionTimer.Tick += (_, _) =>
+        {
+            _pptTransitionTimer.Stop();
+            if (_pptTransitionPlaying)
+                StopPptTransition(clearOldImage: true);
+        };
         UpdatePptNavigationUi();
         UpdatePptMediaUi();
     }
@@ -173,10 +205,9 @@ public partial class MainWindow
             return;
         }
         string ext = Path.GetExtension(path);
-        if (!string.Equals(ext, ".pptx", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(ext, ".pptm", StringComparison.OrdinalIgnoreCase))
+        if (!FileAssociationService.IsPptExtension(ext))
         {
-            ShowFloatingTip("暂不支持旧版 .ppt 或该文件格式，请在 PowerPoint/WPS 中另存为 .pptx 后再试。",
+            ShowFloatingTip("暂不支持旧版 .ppt 或该文件格式，请在 PowerPoint/WPS 中另存为 .pptx/.pptm 后再试。",
                 iNKORE.UI.WPF.Modern.Controls.InfoBarSeverity.Warning);
             return;
         }
@@ -204,8 +235,8 @@ public partial class MainWindow
         UpdatePptNavigationUi();
         UpdatePptMediaUi();
 
-        // 保留底部浮动批注栏：未选择工具且设置开启“打开 PPT 后自动启用画笔”时默认画笔，打开即可直接批注。
-        if (_viewModel.Settings.PptAutoPen && _viewModel.InkTool.ActiveTool == InkToolMode.None)
+        // 保留底部浮动批注栏：开启“打开 PPT 后自动启用画笔”时直接进入画笔，避免上次停留在浏览/选择/激光导致写不了字。
+        if (_viewModel.Settings.PptAutoPen && _viewModel.InkTool.ActiveTool != InkToolMode.Pen)
             InkBar.SetToolExternal(InkToolMode.Pen);
         InkBar.RestoreMenuControlsFromVm();
 
@@ -247,6 +278,13 @@ public partial class MainWindow
                 TrackStrokeCollection(page);
             }
 
+            // 侧车（原 PPT 同目录同名 .uink）：恢复批注、图形与上次所在页；自动保存开关按 PPT 设置覆盖/通用设置解析
+            _pptInitialSlideIndex = 0;
+            if (_viewModel.Settings.EffectiveAutoSaveInk("ppt"))
+                await TryOpenPptInkStoreAsync(path, cts);
+            for (int i = 0; i < _viewModel.PptSlides.Count; i++)
+                _pptStrokePageIndex[_viewModel.PptSlides[i].Strokes] = i;
+
             PptLoadingPanel.Visibility = Visibility.Collapsed;
             if (_viewModel.PptSlides.Count == 0)
             {
@@ -255,7 +293,10 @@ public partial class MainWindow
                 UpdatePptNavigationUi();
                 return;
             }
-            SelectPptSlide(0);
+            if (cts.IsCancellationRequested || _pptClosing || !_viewModel.IsPptWorkspaceVisible
+                || !string.Equals(_pptPath, path, StringComparison.OrdinalIgnoreCase))
+                return;
+            SelectPptSlide(Math.Clamp(_pptInitialSlideIndex, 0, _viewModel.PptSlides.Count - 1), playTransition: false);
         }
         catch (OperationCanceledException)
         {
@@ -275,6 +316,498 @@ public partial class MainWindow
                 ShowFloatingTip("打开 PPT 失败：" + ex.Message, iNKORE.UI.WPF.Modern.Controls.InfoBarSeverity.Error);
             }
         }
+    }
+
+    // ══════════════════ PPT 侧车存储（.uink） ══════════════════
+
+    /// <summary>打开原 PPT 旁边的 .uink 侧车并恢复各页墨迹/图形/页码；失败或关闭自动保存时静默降级。</summary>
+    private async Task TryOpenPptInkStoreAsync(string path, CancellationTokenSource cts)
+    {
+        _pptInkStore = null;
+        _dirtyPptPages.Clear();
+        try
+        {
+            var store = await Task.Run(() => InkStoreService.TryOpen(path), cts.Token);
+            if (store == null)
+                return;
+            if (cts.IsCancellationRequested || _pptClosing || !_viewModel.IsPptWorkspaceVisible
+                || !string.Equals(_pptPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                store.Dispose();
+                return;
+            }
+            int count = _viewModel.PptSlides.Count;
+            int maxW = 1, maxH = 1;
+            foreach (var slide in _viewModel.PptSlides)
+            {
+                maxW = Math.Max(maxW, slide.ContentWidth);
+                maxH = Math.Max(maxH, slide.ContentHeight);
+            }
+            store.SetDocumentInfo(count, maxW, maxH);
+            var pageInks = store.LoadPages();
+            var pageShapes = store.LoadPageShapes();
+            var viewState = store.LoadViewState();
+            if (viewState.TryGetValue("ppt_page", out var pageText)
+                && int.TryParse(pageText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int savedPage))
+                _pptInitialSlideIndex = Math.Clamp(savedPage, 0, Math.Max(0, count - 1));
+
+            var prevCommit = _currentCommitType;
+            _currentCommitType = CommitReason.CodeInput;
+            try
+            {
+                foreach (var (index, bytes) in pageInks)
+                {
+                    if (index < 0 || index >= count)
+                        continue;
+                    try
+                    {
+                        var slide = _viewModel.PptSlides[index];
+                        var strokes = InkStoreService.Deserialize(bytes);
+                        slide.Strokes.Add(strokes);
+                        foreach (var stroke in strokes)
+                        {
+                            stroke.StylusPointsChanged += Stroke_StylusPointsChanged;
+                            stroke.StylusPointsReplaced += Stroke_StylusPointsReplaced;
+                            stroke.DrawingAttributesChanged += Stroke_DrawingAttributesChanged;
+                            StrokeInitialHistory[stroke] = stroke.StylusPoints.Clone();
+                            _strokePage[stroke] = index;
+                        }
+                        if (pageShapes.TryGetValue(index, out var savedShapes))
+                        {
+                            foreach (var shape in savedShapes)
+                                slide.Shapes.Add(shape.Clone());
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Log($"Ppt.SidecarRestore p{index}", ex);
+                    }
+                }
+            }
+            finally
+            {
+                _currentCommitType = prevCommit;
+            }
+            _dirtyPptPages.Clear();
+            _pptInkStore = store;
+            ConsoleLog.Write("PPT侧车", $"已恢复 {pageInks.Count} 页批注，起始页={_pptInitialSlideIndex + 1}/{count}：{path}");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            App.Log("Ppt.SidecarOpen", ex);
+        }
+    }
+
+    /// <summary>标脏一页 PPT 批注（300ms 去抖后由 OnInkSaveTick 写侧车；无侧车不标）。</summary>
+    private void MarkPptDirty(int page)
+    {
+        if (_pptInkStore == null || page < 0 || page >= _viewModel.PptSlides.Count)
+            return;
+        _dirtyPptPages.Add(page);
+        RestartInkSaveTimer();
+    }
+
+    /// <summary>保存当前 PPT 页码到侧车 view_state（切页/关闭时调用；无侧车跳过）。</summary>
+    private void SavePptViewStateNow()
+    {
+        if (_pptInkStore == null || _pptSlideIndex < 0)
+            return;
+        try
+        {
+            _pptInkStore.SaveViewState(new Dictionary<string, string>
+            {
+                ["ppt_page"] = _pptSlideIndex.ToString(CultureInfo.InvariantCulture)
+            });
+        }
+        catch (Exception ex)
+        {
+            App.Log("Ppt.SaveViewState", ex);
+        }
+    }
+
+    /// <summary>保存定时器到点：把脏 PPT 页序列化交给侧车（由 MainWindow.OnInkSaveTick 调用）。</summary>
+    private void PersistDirtyPptPages()
+    {
+        var store = _pptInkStore;
+        if (store == null || _dirtyPptPages.Count == 0)
+            return;
+        var pages = _dirtyPptPages.ToArray();
+        _dirtyPptPages.Clear();
+        foreach (int page in pages)
+        {
+            if (page < 0 || page >= _viewModel.PptSlides.Count)
+                continue;
+            try
+            {
+                var slide = _viewModel.PptSlides[page];
+                store.SavePage(page, slide.Strokes, slide.Shapes);
+            }
+            catch (Exception ex)
+            {
+                App.Log($"Ppt.PersistDirty p{page}", ex);
+            }
+        }
+    }
+
+    /// <summary>关闭/切换 PPT：写入当前页码与全部页面墨迹，flush + dispose 侧车（可重入）。</summary>
+    private void FlushPptInkStore()
+    {
+        var store = _pptInkStore;
+        _pptInkStore = null;
+        _dirtyPptPages.Clear();
+        if (store == null)
+            return;
+        try
+        {
+            if (_pptSlideIndex >= 0 && _viewModel.PptSlides.Count > 0)
+            {
+                store.SaveViewState(new Dictionary<string, string>
+                {
+                    ["ppt_page"] = _pptSlideIndex.ToString(CultureInfo.InvariantCulture)
+                });
+            }
+            for (int i = 0; i < _viewModel.PptSlides.Count; i++)
+            {
+                var slide = _viewModel.PptSlides[i];
+                store.SavePage(i, slide.Strokes, slide.Shapes);
+            }
+            store.Flush();
+        }
+        catch (Exception ex)
+        {
+            App.Log("Ppt.SidecarFlush", ex);
+        }
+        finally
+        {
+            try { store.Dispose(); } catch { }
+        }
+    }
+
+    // ══════════════════ 幻灯片切换动画（p:transition） ══════════════════
+
+    /// <summary>停止当前切换动画并还原新页变换/隐藏上一页覆盖层。</summary>
+    private void StopPptTransition(bool clearOldImage)
+    {
+        _pptTransitionVersion++;
+        _pptTransitionPlaying = false;
+        _pptTransitionTimer.Stop();
+        if (PptTransitionOldImage == null || PptAnnotationHost == null)
+            return;
+        PptTransitionOldImage.BeginAnimation(OpacityProperty, null);
+        _pptOldTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+        _pptOldTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+        _pptOldScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        _pptOldScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        _pptOldTranslate.X = 0;
+        _pptOldTranslate.Y = 0;
+        _pptOldScale.ScaleX = 1;
+        _pptOldScale.ScaleY = 1;
+        PptTransitionOldImage.Clip = null;
+        _pptOldClipGeometry = null;
+        PptTransitionOldImage.Visibility = Visibility.Collapsed;
+        if (clearOldImage)
+            PptTransitionOldImage.Source = null;
+
+        PptAnnotationHost.BeginAnimation(OpacityProperty, null);
+        PptAnnotationHost.Opacity = 1;
+        PptAnnotationHost.Clip = null;
+        _pptNewTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+        _pptNewTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+        _pptNewScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        _pptNewScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        _pptNewTranslate.X = 0;
+        _pptNewTranslate.Y = 0;
+        _pptNewScale.ScaleX = 1;
+        _pptNewScale.ScaleY = 1;
+    }
+
+    /// <summary>播放进入新幻灯片的切换动画：旧页位图在上层淡出/被擦除/移出，新页在下层淡入/推移/缩放进入。</summary>
+    private void PlayPptTransition(PptxSlideTransition transition, ImageSource? oldImage, PageModel newPage)
+    {
+        if (!_pptFeatureInitialized || transition == null)
+            return;
+        if (transition.Kind is PptxTransitionKind.None or PptxTransitionKind.Cut)
+            return;
+        StopPptTransition(clearOldImage: false);
+        int durationMs = Math.Clamp(transition.DurationMs, 120, 3000);
+        var duration = new Duration(TimeSpan.FromMilliseconds(durationMs));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+        double width = Math.Max(1, PptSlideHost.ActualWidth);
+        double height = Math.Max(1, PptSlideHost.ActualHeight);
+
+        bool hasOld = oldImage != null;
+        if (hasOld)
+        {
+            PptTransitionOldImage.Source = oldImage;
+            PptTransitionOldImage.Opacity = 1;
+            PptTransitionOldImage.Visibility = Visibility.Visible;
+        }
+
+        var kind = transition.Kind;
+        if (kind == PptxTransitionKind.Random)
+        {
+            var choices = new[] { PptxTransitionKind.Fade, PptxTransitionKind.Push, PptxTransitionKind.Wipe, PptxTransitionKind.Cover, PptxTransitionKind.Zoom };
+            kind = choices[Math.Abs(_pptSlideIndex) % choices.Length];
+        }
+
+        // 无上一页（首张或直接跳转）：只做新页淡入/缩放进入
+        if (!hasOld)
+        {
+            var enter = new DoubleAnimation(0.15, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+            PptAnnotationHost.BeginAnimation(OpacityProperty, enter);
+            if (kind is PptxTransitionKind.Zoom or PptxTransitionKind.Circle or PptxTransitionKind.Wheel or PptxTransitionKind.Wedge)
+            {
+                _pptNewScale.ScaleX = 0.92;
+                _pptNewScale.ScaleY = 0.92;
+                var sx = new DoubleAnimation(0.92, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+                var sy = new DoubleAnimation(0.92, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+                _pptNewScale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
+                _pptNewScale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
+            }
+            StartPptTransitionTimer(durationMs);
+            return;
+        }
+
+        switch (kind)
+        {
+            case PptxTransitionKind.Push:
+                AnimatePptPush(transition.Direction, width, height, duration, ease);
+                break;
+            case PptxTransitionKind.Cover:
+            case PptxTransitionKind.Wipe:
+                AnimatePptClipReveal(transition.Direction, width, height, duration, ease);
+                break;
+            case PptxTransitionKind.Pull:
+                AnimatePptPullOut(transition.Direction, width, height, duration, ease);
+                break;
+            case PptxTransitionKind.Split:
+                AnimatePptSplit(transition.Orientation, width, height, duration, ease);
+                break;
+            case PptxTransitionKind.Zoom:
+            case PptxTransitionKind.Circle:
+            case PptxTransitionKind.Wheel:
+            case PptxTransitionKind.Wedge:
+                AnimatePptZoom(duration, ease);
+                break;
+            default:
+                // Fade / Dissolve / Blinds / Checker / Comb / Strips / Plus / Newsflash / RandomBar：淡出旧页露出新页
+                AnimatePptFadeOld(duration, ease);
+                break;
+        }
+        StartPptTransitionTimer(durationMs);
+    }
+
+    private void StartPptTransitionTimer(int durationMs)
+    {
+        _pptTransitionPlaying = true;
+        _pptTransitionTimer.Stop();
+        _pptTransitionTimer.Interval = TimeSpan.FromMilliseconds(durationMs + 40);
+        _pptTransitionTimer.Start();
+    }
+
+    private static void PptDelta(string dir, out double dx, out double dy)
+    {
+        switch (dir)
+        {
+            case "r": dx = 1; dy = 0; break;
+            case "u": dx = 0; dy = -1; break;
+            case "d": dx = 0; dy = 1; break;
+            default: dx = -1; dy = 0; break;
+        }
+    }
+
+    private void AnimatePptFadeOld(Duration duration, IEasingFunction ease)
+    {
+        PptTransitionOldImage.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(1, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+    }
+
+    private void AnimatePptPush(string dir, double width, double height, Duration duration, IEasingFunction ease)
+    {
+        // dir=l：向左推 —— 新页从右侧进入，旧页向左侧退出；其余方向同理
+        PptDelta(dir, out double dx, out double dy);
+        double distanceX = dx * width;
+        double distanceY = dy * height;
+        // dx=-1 表示旧页向 -X 移动、新页从 +X 进入；dx=+1 反之
+        _pptOldTranslate.X = 0;
+        _pptOldTranslate.Y = 0;
+        _pptNewTranslate.X = -distanceX;
+        _pptNewTranslate.Y = -distanceY;
+        _pptOldTranslate.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(0, distanceX, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptOldTranslate.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(0, distanceY, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptNewTranslate.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(-distanceX, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptNewTranslate.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(-distanceY, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+    }
+
+    private void AnimatePptPullOut(string dir, double width, double height, Duration duration, IEasingFunction ease)
+    {
+        PptDelta(dir, out double dx, out double dy);
+        // dir=l：旧页向左滑出露出新页
+        _pptOldTranslate.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(0, dx * width, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptOldTranslate.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(0, dy * height, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+    }
+
+    private void AnimatePptClipReveal(string dir, double width, double height, Duration duration, IEasingFunction ease)
+    {
+        var full = new Rect(0, 0, width, height);
+        Rect target = dir switch
+        {
+            "r" => new Rect(width, 0, 0, height),   // 从左侧覆盖：旧页可见区从右向左收缩
+            "u" => new Rect(0, 0, width, 0),        // 向上擦除：新页从底部覆盖，旧页自下而上消失
+            "d" => new Rect(0, height, width, 0),   // 向下擦除：新页从顶部覆盖，旧页自上而下消失
+            _ => new Rect(0, 0, 0, height)           // l：从右侧覆盖，旧页向右收缩
+        };
+        _pptOldClipGeometry = new RectangleGeometry(full);
+        PptTransitionOldImage.Clip = _pptOldClipGeometry;
+        _pptOldClipGeometry.BeginAnimation(RectangleGeometry.RectProperty,
+            new RectAnimation(full, target, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        // 同时轻微淡出，边缘更柔和
+        PptTransitionOldImage.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(1, 0.05, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+    }
+
+    private void AnimatePptSplit(string orient, double width, double height, Duration duration, IEasingFunction ease)
+    {
+        if (orient == "vert")
+        {
+            // 垂直方向从中间两边收开：旧页向上下淡出
+            PptTransitionOldImage.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(1, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+            _pptOldScale.ScaleX = 1;
+            _pptOldScale.ScaleY = 1;
+            _pptOldScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(1, 0.75, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        }
+        else
+        {
+            PptTransitionOldImage.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(1, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+            _pptOldScale.ScaleX = 1;
+            _pptOldScale.ScaleY = 1;
+            _pptOldScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(1, 0.75, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        }
+    }
+
+    private void AnimatePptZoom(Duration duration, IEasingFunction ease)
+    {
+        PptTransitionOldImage.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(1, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptOldScale.ScaleX = 1;
+        _pptOldScale.ScaleY = 1;
+        _pptOldScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(1, 0.85, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptOldScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(1, 0.85, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptNewScale.ScaleX = 0.9;
+        _pptNewScale.ScaleY = 0.9;
+        _pptNewScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(0.9, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+        _pptNewScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(0.9, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+    }
+
+    // ══════════════════ 非鼠标模式 PPT 触屏书写 ══════════════════
+
+    /// <summary>画笔模式下手指落在幻灯片画布上：直接交给 PptInkCanvas 控制器自绘落墨（不依赖 WPF 触摸提升）。</summary>
+    private bool TryBeginPptTouchInk(TouchEventArgs e)
+    {
+        if (_viewModel.InkTool.ActiveTool != InkToolMode.Pen || _viewModel.InkTool.ShapeDrawMode != 0)
+            return false;
+        if (!_viewModel.IsPptWorkspaceVisible || _viewModel.PptSlides.Count == 0 || _pptSlideIndex < 0
+            || PptSlideHost.Visibility != Visibility.Visible)
+            return false;
+        if (IsPptOverlayControlSource(e.OriginalSource as DependencyObject))
+            return false;
+        if (IsPalmTouch(e))
+            return false;
+        var point = e.GetTouchPoint(PptInkCanvas).Position;
+        if (point.X < 0 || point.Y < 0 || point.X > PptInkCanvas.ActualWidth || point.Y > PptInkCanvas.ActualHeight)
+            return false;
+        if (InkToolBar.Current is { } bar && bar.IsPointInBarInputRegion(PptInkCanvas, point))
+            return false;
+        if (_pptTouchInkSessions.ContainsKey(e.TouchDevice.Id))
+            return false;
+
+        int syntheticId = -200000 - e.TouchDevice.Id;
+        var session = new TouchInkSession { Canvas = PptInkCanvas, SyntheticId = syntheticId };
+        session.Points.Add((point.X, point.Y));
+        _pptTouchInkSessions[e.TouchDevice.Id] = session;
+        PptInkCanvas.Controller.BeginStroke(syntheticId, -1);
+        PptInkCanvas.Controller.AppendSamples(syntheticId, BuildTouchPoints(point));
+        e.Handled = true;
+        return true;
+    }
+
+    private void PptTouchInkMove(TouchEventArgs e)
+    {
+        if (!_pptTouchInkSessions.TryGetValue(e.TouchDevice.Id, out var session))
+            return;
+        if (InkToolBar.Current?.IsBarDragging == true)
+        {
+            AbortPptTouchInkSession(e.TouchDevice.Id);
+            return;
+        }
+        var p = e.TouchDevice.GetTouchPoint(session.Canvas).Position;
+        session.Points.Add((p.X, p.Y));
+        session.Canvas.Controller.AppendSamples(session.SyntheticId, BuildTouchPoints(p));
+        e.Handled = true;
+    }
+
+    private void PptTouchInkUp(TouchEventArgs e)
+    {
+        if (!_pptTouchInkSessions.Remove(e.TouchDevice.Id, out var session))
+            return;
+        var p = e.TouchDevice.GetTouchPoint(session.Canvas).Position;
+        session.Points.Add((p.X, p.Y));
+        int strokesBefore = session.Canvas.Strokes.Count;
+        try
+        {
+            session.Canvas.Controller.AppendSamples(session.SyntheticId, BuildTouchPoints(p));
+            session.Canvas.Controller.MarkStrokeUp(session.SyntheticId);
+            session.Canvas.Controller.OnDeviceUpProcessed(session.SyntheticId, -1);
+        }
+        catch (Exception ex)
+        {
+            ConsoleLog.Write("PPT触屏书写", $"控制器收笔异常：{ex.Message}");
+            try { session.Canvas.Controller.AbortStroke(session.SyntheticId); } catch { }
+        }
+        if (session.Canvas.Strokes.Count == strokesBefore)
+        {
+            // 控制器未提交（会话异常/被提前收掉）：用采样兜底落笔，保证抬指后墨迹保留
+            var fallback = BuildStroke(session);
+            if (fallback != null)
+            {
+                fallback.AddPropertyData(TimePressureController.SelfDrawnDeviceGuid, session.SyntheticId);
+                CommitSelfDrawnStroke(session.Canvas, fallback, session.SyntheticId);
+            }
+        }
+        e.Handled = true;
+    }
+
+    private void AbortPptTouchInkSession(int touchId)
+    {
+        if (!_pptTouchInkSessions.Remove(touchId, out var session))
+            return;
+        try { session.Canvas.Controller.AbortStroke(session.SyntheticId); } catch { }
+    }
+
+    private void AbortPptTouchInkSessions()
+    {
+        if (_pptTouchInkSessions.Count == 0)
+            return;
+        foreach (var session in _pptTouchInkSessions.Values)
+        {
+            try { session.Canvas.Controller.AbortStroke(session.SyntheticId); } catch { }
+        }
+        _pptTouchInkSessions.Clear();
     }
 
     private void PptGoHome_Click(object sender, RoutedEventArgs e)
@@ -317,7 +850,9 @@ public partial class MainWindow
         Panel.SetZIndex(PptWorkspace, 9);
         PptWorkspace.Background = Brushes.Black;
         PptTopBar.Visibility = Visibility.Collapsed;
+        StopPptTransition(clearOldImage: true);
         PptSlideBorder.Margin = new Thickness(0);
+        PptTransitionOldImage.Margin = new Thickness(0);
         PptSlideBorder.CornerRadius = new CornerRadius(0);
         PptSlideBorder.Background = Brushes.Black;
         if (PptFullscreenIcon != null)
@@ -347,7 +882,9 @@ public partial class MainWindow
         Panel.SetZIndex(PptWorkspace, 5);
         PptWorkspace.SetResourceReference(Panel.BackgroundProperty, "AppBackgroundBrush");
         PptTopBar.Visibility = Visibility.Visible;
+        StopPptTransition(clearOldImage: true);
         PptSlideBorder.Margin = new Thickness(16);
+        PptTransitionOldImage.Margin = new Thickness(16);
         PptSlideBorder.CornerRadius = new CornerRadius(8);
         PptSlideBorder.Background = new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11));
         if (PptFullscreenIcon != null)
@@ -581,9 +1118,10 @@ public partial class MainWindow
     {
         if (IsPptTouchNavigationDisabled)
         {
-            // 非鼠标模式：不拦截、不抑制收墨，恢复手指/触控笔在批注层正常书写。
+            // 非鼠标模式：禁用翻页手势；画笔模式下把手指触摸直接交给批注画布落墨，保证可正常写字。
             if (_pptTouchGestureActive || _pptTouchInkSuppressed || _pptTouchIds.Count > 0)
                 ResetPptTouchGesture();
+            TryBeginPptTouchInk(e);
             return;
         }
         if (IsPptOverlayControlSource(e.OriginalSource as DependencyObject))
@@ -623,7 +1161,10 @@ public partial class MainWindow
     private void PptWorkspace_PreviewTouchMove(object? sender, TouchEventArgs e)
     {
         if (IsPptTouchNavigationDisabled)
+        {
+            PptTouchInkMove(e);
             return;
+        }
         if (_pptStylusGestureActive)
         {
             e.Handled = true;
@@ -642,6 +1183,7 @@ public partial class MainWindow
         {
             if (_pptTouchGestureActive || _pptTouchInkSuppressed || _pptTouchIds.Count > 0)
                 ResetPptTouchGesture();
+            PptTouchInkUp(e);
             return;
         }
         if (_pptStylusGestureActive)
@@ -807,10 +1349,16 @@ public partial class MainWindow
         StepPptSlide(1);
     }
 
-    private void SelectPptSlide(int index)
+    private void SelectPptSlide(int index, bool playTransition = true)
     {
         if (index < 0 || index >= _viewModel.PptSlides.Count)
             return;
+        PageModel? previousPage = null;
+        if (_pptSlideIndex >= 0 && _pptSlideIndex < _viewModel.PptSlides.Count)
+            previousPage = _viewModel.PptSlides[_pptSlideIndex];
+        bool canAnimate = playTransition && previousPage != null && index != _pptSlideIndex
+                          && _viewModel.IsPptWorkspaceVisible && PptSlideHost.Visibility == Visibility.Visible;
+        StopPptTransition(clearOldImage: true);
         ResetPptSlidePlayback();
         ClearPdfSelection();
         _pptSlideIndex = index;
@@ -821,6 +1369,7 @@ public partial class MainWindow
         PptSlideHost.Visibility = Visibility.Visible;
         PptEmptyHint.Visibility = Visibility.Collapsed;
         PptLoadingPanel.Visibility = Visibility.Collapsed;
+        EnsurePptCanvasReady(page);
         SetupPptSlidePlayback(page);
         UpdatePptNavigationUi();
         // 布局完成后按实际显示区域同步笔宽/橡皮/时间笔锋，并强制校准画布编辑模式与命中状态。
@@ -832,6 +1381,23 @@ public partial class MainWindow
             UpdatePptAnnotationScale();
             SyncPageEditingModes();
         }), DispatcherPriority.Loaded);
+        if (canAnimate && page.PptScene is { HasTransition: true } scene)
+            PlayPptTransition(scene.Transition, previousPage?.Image, page);
+        SavePptViewStateNow();
+    }
+
+    /// <summary>确保 PPT 画布完成登记/叠加层/编辑模式准备：文档切换 Reset 会清空名单，不补回则控制器未武装且无法写字。</summary>
+    private void EnsurePptCanvasReady(PageModel page)
+    {
+        TrackStrokeCollection(page);
+        _pptStrokePageIndex[page.Strokes] = page.PageIndex;
+        if (!_pageInkCanvases.Contains(PptInkCanvas))
+            _pageInkCanvases.Add(PptInkCanvas);
+        if (PptInkCanvas.Controller.Overlay.Parent == null && PptInkCanvas.Parent is Panel host)
+            host.Children.Add(PptInkCanvas.Controller.Overlay);
+        AttachSelfDrawHandler(PptInkCanvas);
+        SyncPageEditingModes();
+        RefreshTimePressureArmed();
     }
 
     // ══════════════════ 动画播放 ══════════════════
@@ -1431,6 +1997,7 @@ public partial class MainWindow
     private void ResetPptSlidePlayback()
     {
         ResetPptTouchGesture();
+        AbortPptTouchInkSessions();
         _pptAnimTimer.Stop();
         _pptAnimWatch.Reset();
         _pptStepPlaying = false;
@@ -1540,15 +2107,21 @@ public partial class MainWindow
             try { _pptLoadCts?.Cancel(); } catch { }
             _pptLoadCts?.Dispose();
             _pptLoadCts = null;
+            StopPptTransition(clearOldImage: true);
+            AbortPptTouchInkSessions();
+            // 先收笔并写入 PPT 侧车（此时 _pptSlideIndex / PptSlides 仍完整），再清空会话状态
+            try { PptInkCanvas.CommitPendingForSave(); } catch { }
+            SavePptViewStateNow();
+            FlushPptInkStore();
             _pptPath = null;
             _pptSlideIndex = -1;
             ResetPptSlidePlayback();
             string? mediaDir = _pptMediaTempDirectory;
             _pptMediaTempDirectory = null;
             PptxSlideshowRenderer.CleanupTempMediaDirectory(mediaDir);
-            try { PptInkCanvas.CommitPendingForSave(); } catch { }
             foreach (var slide in _viewModel.PptSlides)
                 UntrackStrokeCollection(slide.Strokes);
+            _pptStrokePageIndex.Clear();
             PptInkCanvas.DataContext = null;
             if (hadWorkspace)
                 ClearPdfSelection();

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -663,7 +663,81 @@ public static class PptxSlideshowRenderer
             Background = background,
             Layers = layers,
             Steps = steps,
-            MediaLayers = mediaLayers
+            MediaLayers = mediaLayers,
+            Transition = ParseSlideTransition(slideDoc)
+        };
+    }
+
+    /// <summary>解析 &lt;p:transition&gt;（幻灯片切换）：兼容 mc:AlternateContent 中的 p14:dur，
+    /// 未知/动画式切换（如 morph）回退为淡入淡出，保证切页有可见过渡而不是硬切。</summary>
+    private static PptxSlideTransition ParseSlideTransition(XDocument? slideDoc)
+    {
+        var transition = slideDoc?.Root?.Descendants(P + "transition").FirstOrDefault();
+        if (transition == null)
+            return new PptxSlideTransition { Kind = PptxTransitionKind.None };
+
+        string speed = ((string?)transition.Attribute("spd") ?? "").ToLowerInvariant();
+        int durationMs = speed switch { "slow" => 900, "med" => 650, "fast" => 400, _ => 600 };
+        var p14 = XNamespace.Get("http://schemas.microsoft.com/office/powerpoint/2010/main");
+        if (int.TryParse((string?)transition.Attribute(p14 + "dur"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int dur) && dur > 0)
+            durationMs = Math.Clamp(dur, 120, 5000);
+
+        bool advClick = (string?)transition.Attribute("advClick") != "0";
+        int advTm = 0;
+        if (int.TryParse((string?)transition.Attribute("advTm"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int at) && at > 0)
+            advTm = at;
+
+        XElement? effect = transition.Elements().FirstOrDefault(e => e.Name.LocalName is not "sndAc" and not "extLst");
+        string tag = effect?.Name.LocalName ?? "";
+        var kind = tag switch
+        {
+            "cut" => PptxTransitionKind.Cut,
+            "fade" => PptxTransitionKind.Fade,
+            "dissolve" => PptxTransitionKind.Dissolve,
+            "push" => PptxTransitionKind.Push,
+            "wipe" => PptxTransitionKind.Wipe,
+            "cover" => PptxTransitionKind.Cover,
+            "pull" => PptxTransitionKind.Pull,
+            "split" => PptxTransitionKind.Split,
+            "zoom" => PptxTransitionKind.Zoom,
+            "circle" => PptxTransitionKind.Circle,
+            "wheel" => PptxTransitionKind.Wheel,
+            "randomBar" => PptxTransitionKind.RandomBar,
+            "strips" => PptxTransitionKind.Strips,
+            "blinds" => PptxTransitionKind.Blinds,
+            "checker" => PptxTransitionKind.Checker,
+            "wedge" => PptxTransitionKind.Wedge,
+            "comb" => PptxTransitionKind.Comb,
+            "newsflash" => PptxTransitionKind.Newsflash,
+            "plus" => PptxTransitionKind.Plus,
+            "rand" => PptxTransitionKind.Random,
+            "morph" or "p14:morph" => PptxTransitionKind.Fade,
+            _ when !string.IsNullOrEmpty(tag) && tag.Contains("morph", StringComparison.OrdinalIgnoreCase) => PptxTransitionKind.Fade,
+            _ => PptxTransitionKind.None
+        };
+        if (kind == PptxTransitionKind.None && !string.IsNullOrEmpty(tag) && tag != "cut" && tag != "sndAc" && tag != "extLst")
+        {
+            // 新版 PowerPoint 的未知切换（如 morph/页面卷曲）也至少走淡入淡出
+            kind = PptxTransitionKind.Fade;
+        }
+
+        string dir = ((string?)effect?.Attribute("dir") ?? "l").ToLowerInvariant();
+        string orient = ((string?)effect?.Attribute("orient") ?? "horz").ToLowerInvariant();
+        int spokes = 4;
+        int.TryParse((string?)effect?.Attribute("spokes"), NumberStyles.Integer, CultureInfo.InvariantCulture, out spokes);
+        bool throughBlack = string.Equals((string?)effect?.Attribute("thruBlk"), "1", StringComparison.Ordinal)
+                            || string.Equals((string?)effect?.Attribute("thruBlk"), "true", StringComparison.OrdinalIgnoreCase);
+
+        return new PptxSlideTransition
+        {
+            Kind = kind,
+            Direction = dir,
+            Orientation = orient,
+            DurationMs = durationMs,
+            AdvanceOnClick = advClick,
+            AdvanceAfterMs = advTm,
+            ThroughBlack = throughBlack,
+            Spokes = Math.Max(1, spokes)
         };
     }
 

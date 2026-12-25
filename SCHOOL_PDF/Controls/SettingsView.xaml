@@ -5,7 +5,8 @@
              xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
              xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
-             xmlns:system="clr-namespace:System;assembly=mscorlib">
+             xmlns:system="clr-namespace:System;assembly=mscorlib"
+             xmlns:controls="clr-namespace:SchoolPdf.Controls">
 
     <UserControl.Resources>
         <!-- 设置卡片 HeaderIcon 槽位尺寸（iNKORE Viewbox 归一化，FontSize 无效）；
@@ -24,25 +25,15 @@
                            OpenPaneLength="240"
                            SelectionChanged="SettingsNav_SelectionChanged">
             <ui:NavigationView.MenuItems>
-                <!-- 墨迹书写 / 应用主题 / PDF 阅读 / 画板书写 导航项（iNKORE Fluent 侧栏） -->
-                <ui:NavigationViewItem Content="墨迹书写" Tag="writing">
+                <!-- 五个顶级分类：通用 / PDF / PPT / 视频 / Word；各分类下再分子栏目 -->
+                <ui:NavigationViewItem Content="通用设置" Tag="general">
                     <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="Signature" IconVariant="Regular" FontSize="20"/>
+                        <ic:FluentIcon Icon="Options" IconVariant="Regular" FontSize="20"/>
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="应用主题" Tag="appearance">
-                    <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="PaintBrush" IconVariant="Regular" FontSize="20"/>
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="PDF 设置" Tag="pdfbar">
+                <ui:NavigationViewItem Content="PDF 设置" Tag="pdf">
                     <ui:NavigationViewItem.Icon>
                         <ic:FluentIcon Icon="DocumentPdf" IconVariant="Regular" FontSize="20"/>
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="画板书写" Tag="boardbar">
-                    <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="Whiteboard" IconVariant="Regular" FontSize="20"/>
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
                 <ui:NavigationViewItem Content="PPT 设置" Tag="ppt">
@@ -55,35 +46,12 @@
                         <ic:FluentIcon Icon="VideoClip" IconVariant="Regular" FontSize="20"/>
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="墨迹纠正" Tag="inkrecog">
+                <ui:NavigationViewItem Content="Word 文档设置" Tag="word">
                     <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="PenSparkle" IconVariant="Regular" FontSize="20"/>
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="手掌擦除" Tag="palmerase">
-                    <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="HandLeft" IconVariant="Regular" FontSize="20"/>
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="数据存储" Tag="datastorage">
-                    <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="Storage" IconVariant="Regular" FontSize="20"/>
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-                <ui:NavigationViewItem Content="应用更新" Tag="update">
-                    <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="ArrowSync" IconVariant="Regular" FontSize="20"/>
+                        <ic:FluentIcon Icon="SlideText" IconVariant="Regular" FontSize="20"/>
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
             </ui:NavigationView.MenuItems>
-
-            <ui:NavigationView.FooterMenuItems>
-                <ui:NavigationViewItem Content="关于应用" Tag="about">
-                    <ui:NavigationViewItem.Icon>
-                        <ic:FluentIcon Icon="Info" IconVariant="Regular" FontSize="20"/>
-                    </ui:NavigationViewItem.Icon>
-                </ui:NavigationViewItem>
-            </ui:NavigationView.FooterMenuItems>
 
             <!-- 内容区：左内边距一致；右侧 0 让滚动条贴窗口右缘（内容右距由各面板自留） -->
             <Grid x:Name="ContentRoot" Margin="24,0,0,0">
@@ -92,8 +60,13 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
+                <!-- 当前顶级分类下的子栏目（横向胶囊按钮，动态生成/高亮） -->
+                <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="SubNavPanel" Orientation="Horizontal" Margin="0,18,0,0"/>
+                </ScrollViewer>
+
                 <!-- ═══ 墨迹书写页（默认显示）═══ -->
-                <Grid x:Name="WritingSection" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="WritingSection" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -202,7 +175,7 @@
                 </Grid>
 
                 <!-- ═══ 应用主题页（默认隐藏，切导航时显示）═══ -->
-                <Grid x:Name="AppearanceSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="AppearanceSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -240,7 +213,7 @@
                 </Grid>
 
                 <!-- ═══ PDF 阅读页（原外观页展开组拆分为普通卡）═══ -->
-                <Grid x:Name="PdfBarSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="PdfBarSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -518,7 +491,7 @@
                 </Grid>
 
                 <!-- ═══ 画板书写页（原黑板墨迹栏展开组拆分为普通卡）═══ -->
-                <Grid x:Name="BoardBarSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="BoardBarSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -759,7 +732,7 @@
                 </Grid>
 
                 <!-- ═══ 墨迹纠正页（纠正开关 + 相似度门槛灵敏度）═══ -->
-                <Grid x:Name="InkRecognitionSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="InkRecognitionSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -860,7 +833,7 @@
                 </Grid>
 
                 <!-- ═══ 手掌擦除页（开关 + 笔尖模式 + 两档触摸阈值）═══ -->
-                <Grid x:Name="PalmEraseSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="PalmEraseSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -923,7 +896,7 @@
                 </Grid>
 
                 <!-- ═══ 数据存储页（自动保存 + 启动自动删除 + 保留天数）═══ -->
-                <Grid x:Name="DataStorageSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="DataStorageSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -1010,7 +983,7 @@
                 </Grid>
 
                 <!-- ═══ 关于应用页（介绍 + 参考项目/项目主页/问题反馈超链接）═══ -->
-                <Grid x:Name="AboutSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="AboutSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -1022,10 +995,10 @@
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <ikw:SimpleStackPanel Spacing="12" Margin="0,0,24,24">
                             <TextBlock FontSize="15" TextWrapping="Wrap" Foreground="{DynamicResource ToolbarForegroundBrush}">
-                                <Run Text="• "/><Run Text=" SCHOOL_TOOLS —— 集 PDF 批注、PPT 放映与视频批注于一体的课堂工具"/>
+                                <Run Text="• "/><Run Text=" SCHOOL_TOOLS —— 集 PDF 批注、PPT 放映、视频批注与 Word 文档阅读于一体的课堂工具"/>
                             </TextBlock>
                             <TextBlock FontSize="15" TextWrapping="Wrap" Foreground="{DynamicResource ToolbarForegroundBrush}">
-                                <Run Text="• "/><Run Text="支持 PDF、PPT 与视频教学批注，功能设置为独立界面"/>
+                                <Run Text="• "/><Run Text="支持 PDF、PPT、视频与 Word 文档教学批注；设置分为通用、PDF、PPT、视频、Word 五类，并可按界面覆盖通用设置"/>
                             </TextBlock>
                             <TextBlock FontSize="15" TextWrapping="Wrap" Foreground="{DynamicResource ToolbarForegroundBrush}">
                                 <Run Text="• "/><Hyperlink Tag="https://me13354091017.github.io/school_tools/" Click="AboutHyperlink_Click">访问 SCHOOL_TOOLS 官网</Hyperlink>
@@ -1059,7 +1032,7 @@
                 </Grid>
 
                 <!-- ═══ PPT 设置页（独立于 PDF / 视频）═══ -->
-                <Grid x:Name="PptSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="PptSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -1110,7 +1083,7 @@
                 </Grid>
 
                 <!-- ═══ 视频设置页（独立于 PDF / PPT）═══ -->
-                <Grid x:Name="VideoSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="VideoSection" Visibility="Collapsed" Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -1172,8 +1145,200 @@
                     </ScrollViewer>
                 </Grid>
 
+                <!-- ═══ PDF：覆盖通用设置 ═══ -->
+                <Grid x:Name="PdfOverrideSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="Options" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="覆盖通用设置（PDF）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <controls:ModeOverrideSettingsView Mode="{Binding Settings.PdfOverride}" General="{Binding Settings}"/>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ PDF：默认打开方式 ═══ -->
+                <Grid x:Name="PdfDefaultSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="DocumentPdf" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="默认打开方式（PDF）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ikw:SimpleStackPanel Spacing="4" Margin="0,0,24,24">
+                            <ui:SettingsCard Header="设为默认 PDF 打开应用"
+                                             Description="关联 .pdf 与 .uink 墨迹文件：双击即可用 SCHOOL_TOOLS 打开。Windows 若限制自动修改，会弹出系统「打开方式」窗口由你确认。">
+                                <ui:SettingsCard.HeaderIcon>
+                                    <ic:FluentIcon Icon="DocumentPdf" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+                                </ui:SettingsCard.HeaderIcon>
+                                <Button Content="设为默认" Click="SetDefaultPdfApp_Click"
+                                        Style="{DynamicResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
+                            </ui:SettingsCard>
+                        </ikw:SimpleStackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ PPT：覆盖通用设置 ═══ -->
+                <Grid x:Name="PptOverrideSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="Options" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="覆盖通用设置（PPT）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <controls:ModeOverrideSettingsView Mode="{Binding Settings.PptOverride}" General="{Binding Settings}"/>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ PPT：默认打开方式 ═══ -->
+                <Grid x:Name="PptDefaultSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="SlidePlay" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="默认打开方式（PPT）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ikw:SimpleStackPanel Spacing="4" Margin="0,0,24,24">
+                            <ui:SettingsCard Header="设为默认 PPT 打开应用"
+                                             Description="关联 .pptx / .pptm / .ppsx / .ppsm 演示文稿：双击即可用 SCHOOL_TOOLS 放映与批注。">
+                                <ui:SettingsCard.HeaderIcon>
+                                    <ic:FluentIcon Icon="SlidePlay" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+                                </ui:SettingsCard.HeaderIcon>
+                                <Button Content="设为默认" Click="SetDefaultPptApp_Click"
+                                        Style="{DynamicResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
+                            </ui:SettingsCard>
+                        </ikw:SimpleStackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ 视频：覆盖通用设置 ═══ -->
+                <Grid x:Name="VideoOverrideSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="Options" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="覆盖通用设置（视频）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <controls:ModeOverrideSettingsView Mode="{Binding Settings.VideoOverride}" General="{Binding Settings}" ShowAutoSave="False"/>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ 视频：默认打开方式 ═══ -->
+                <Grid x:Name="VideoDefaultSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="VideoClip" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="默认打开方式（视频）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ikw:SimpleStackPanel Spacing="4" Margin="0,0,24,24">
+                            <ui:SettingsCard Header="设为默认视频打开应用"
+                                             Description="关联 .mp4 / .mkv / .avi / .mov / .wmv / .webm / .flv / .m4v 视频：双击即可用 SCHOOL_TOOLS 播放与批注。">
+                                <ui:SettingsCard.HeaderIcon>
+                                    <ic:FluentIcon Icon="VideoClip" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+                                </ui:SettingsCard.HeaderIcon>
+                                <Button Content="设为默认" Click="SetDefaultVideoApp_Click"
+                                        Style="{DynamicResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
+                            </ui:SettingsCard>
+                        </ikw:SimpleStackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ Word 文档与批注 ═══ -->
+                <Grid x:Name="WordSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="SlideText" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="Word 文档与批注" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ikw:SimpleStackPanel Spacing="4" Margin="0,0,24,24">
+                            <ui:SettingsCard Header="打开 Word 文档"
+                                             Description="从主页「打开 Word」或文件菜单选择 .docx / .doc。.docx 使用内置排版引擎，无需安装 Office；旧版 .doc 需要本机安装 Microsoft Word。">
+                                <ui:SettingsCard.HeaderIcon>
+                                    <ic:FluentIcon Icon="FolderOpen" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+                                </ui:SettingsCard.HeaderIcon>
+                            </ui:SettingsCard>
+
+                            <ui:SettingsCard Header="侧车墨迹存储"
+                                             Description="批注、形状与页码保存在原 Word 文档同目录的同名 .uink 侧车里（例如「试卷.docx.uink」），方式与 PDF 侧车一致；原 Word 文档不会被改写，删除原文件后侧车失效。">
+                                <ui:SettingsCard.HeaderIcon>
+                                    <ic:FluentIcon Icon="SaveArrowRight" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+                                </ui:SettingsCard.HeaderIcon>
+                            </ui:SettingsCard>
+
+                            <ui:SettingsCard Header="导出为 PDF"
+                                             Description="Word 批注界面支持「另存为 PDF」，把当前文档按阅读版式导出为 PDF；不会写回原 Word 文档。">
+                                <ui:SettingsCard.HeaderIcon>
+                                    <ic:FluentIcon Icon="DocumentPdf" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+                                </ui:SettingsCard.HeaderIcon>
+                            </ui:SettingsCard>
+                        </ikw:SimpleStackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ Word：覆盖通用设置 ═══ -->
+                <Grid x:Name="WordOverrideSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="Options" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="覆盖通用设置（Word）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <controls:ModeOverrideSettingsView Mode="{Binding Settings.WordOverride}" General="{Binding Settings}"/>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ═══ Word：默认打开方式 ═══ -->
+                <Grid x:Name="WordDefaultSection" Visibility="Collapsed" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,12,0,16">
+                        <ic:FluentIcon Icon="SlideText" IconVariant="Regular" IconSize="Resizable" FontSize="32" VerticalAlignment="Center"/>
+                        <TextBlock Text="默认打开方式（Word）" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ToolbarForegroundBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ikw:SimpleStackPanel Spacing="4" Margin="0,0,24,24">
+                            <ui:SettingsCard Header="设为默认 Word 打开应用"
+                                             Description="关联 .docx / .doc 文档：双击即可用 SCHOOL_TOOLS 阅读与批注（.doc 需本机安装 Word；若只想批注、不改变默认打开方式，可取消）。">
+                                <ui:SettingsCard.HeaderIcon>
+                                    <ic:FluentIcon Icon="SlideText" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+                                </ui:SettingsCard.HeaderIcon>
+                                <Button Content="设为默认" Click="SetDefaultWordApp_Click"
+                                        Style="{DynamicResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
+                            </ui:SettingsCard>
+                        </ikw:SimpleStackPanel>
+                    </ScrollViewer>
+                </Grid>
+
                 <!-- ═══ 应用更新页（状态区 + 自动检查/通道/代理/更新日志；无页内标题，状态区即顶部）═══ -->
-                <Grid x:Name="UpdateSection" Visibility="Collapsed" Grid.Row="0" Grid.RowSpan="2">
+                <Grid x:Name="UpdateSection" Visibility="Collapsed" Grid.Row="1">
                     <ScrollViewer Grid.Row="0" Grid.RowSpan="2" Margin="0,20,0,0" VerticalScrollBarVisibility="Auto">
                         <ikw:SimpleStackPanel Spacing="4" Margin="0,0,24,24">
 
@@ -1229,7 +1394,7 @@
                             </ui:SettingsCard>
 
                             <ui:SettingsCard Header="选择更新通道"
-                                             Description="稳定通道只获取正式版；测试通道获取本仓库的 Pre-release 测试版（如 1.0.0-beta.1）">
+                                             Description="稳定通道只获取正式版；测试通道获取本仓库的 Pre-release 测试版（如 1.0.1-beta.1）">
                                 <ui:SettingsCard.HeaderIcon>
                                     <ic:FluentIcon Icon="Channel" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
                                 </ui:SettingsCard.HeaderIcon>

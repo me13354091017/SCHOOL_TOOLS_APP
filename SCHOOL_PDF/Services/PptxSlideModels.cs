@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -22,8 +22,55 @@ public sealed class PptxSlideScene
     public IReadOnlyList<PptxAnimationLayer> Layers { get; init; } = Array.Empty<PptxAnimationLayer>();
     public IReadOnlyList<PptxAnimationStep> Steps { get; init; } = Array.Empty<PptxAnimationStep>();
     public IReadOnlyList<PptxMediaLayer> MediaLayers { get; init; } = Array.Empty<PptxMediaLayer>();
+    /// <summary>幻灯片切换（&lt;p:transition&gt;）：进入本页时播放的切换动画；无切换为 None。</summary>
+    public PptxSlideTransition Transition { get; init; } = new();
     public bool HasAnimation => Steps.Count > 0;
     public bool HasMedia => MediaLayers.Count > 0;
+    public bool HasTransition => Transition.Kind != PptxTransitionKind.None && Transition.Kind != PptxTransitionKind.Cut;
+}
+
+/// <summary>PowerPoint 幻灯片切换动画类型（p:transition 子元素）。</summary>
+public enum PptxTransitionKind
+{
+    None,
+    Cut,
+    Fade,
+    Dissolve,
+    Push,
+    Wipe,
+    Cover,
+    Pull,
+    Split,
+    Zoom,
+    Circle,
+    Wheel,
+    RandomBar,
+    Strips,
+    Blinds,
+    Checker,
+    Wedge,
+    Comb,
+    Newsflash,
+    Plus,
+    Random
+}
+
+/// <summary>单页切换动画参数。</summary>
+public sealed class PptxSlideTransition
+{
+    public PptxTransitionKind Kind { get; init; } = PptxTransitionKind.None;
+    /// <summary>方向：l/r/u/d（push/wipe/cover/pull 等）或 lu/ru/ld/rd（strips）。</summary>
+    public string Direction { get; init; } = "l";
+    /// <summary>split/blinds/checker/comb 的方向：horz/vert。</summary>
+    public string Orientation { get; init; } = "horz";
+    /// <summary>切换时长（毫秒）：优先 p14:dur，其次 spd=fast/med/slow。</summary>
+    public int DurationMs { get; init; } = 600;
+    /// <summary>鼠标点击是否推进到下一页（advClick="0" 为否）。</summary>
+    public bool AdvanceOnClick { get; init; } = true;
+    /// <summary>自动换片时间（毫秒，advTm）；0 表示不自动。</summary>
+    public int AdvanceAfterMs { get; init; }
+    public bool ThroughBlack { get; init; }
+    public int Spokes { get; init; }
 }
 
 /// <summary>动画对象图层：已裁剪到对象可见范围的透明位图，坐标为幻灯片像素坐标。</summary>

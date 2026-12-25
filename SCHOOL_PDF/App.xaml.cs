@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows;
@@ -12,7 +12,7 @@ namespace SchoolPdf;
 
 public partial class App : Application
 {
-    /// <summary>启动参数带入的 PDF 路径（MainWindow 首次 Loaded 消费一次后置空）。</summary>
+    /// <summary>启动参数带入的文件路径（PDF/UInk/PPT/视频/Word；MainWindow 首次 Loaded 消费一次后置空）。</summary>
     internal static string? StartupFilePath;
 
     /// <summary>--smoke-ui 的报告路径：窗口显示成功后写结果并退出（构建机验证 UI 能否正常起来）。</summary>
@@ -156,8 +156,8 @@ public partial class App : Application
         // 双击启动无父控制台时静默失败，不产生窗口）。error.log 只存错误，诊断不进 log。
         AttachConsole(AttachParentProcess);
 
-        // 启动参数：取第一个非开关（不以 - 或 / 开头）的参数作为要打开的 PDF；
-        // 文件不存在或不是 .pdf 则静默忽略（文件关联打开时传入的就是裸路径）。
+        // 启动参数：取第一个非开关（不以 - 或 / 开头）的参数作为要打开的文件（PDF/UInk/PPT/视频/Word）；
+        // 文件不存在或不是支持的扩展名则静默忽略（文件关联打开时传入的就是裸路径）。
         foreach (var arg in e.Args)
         {
             if (arg.StartsWith('-') || arg.StartsWith('/'))
@@ -165,8 +165,7 @@ public partial class App : Application
             try
             {
                 var full = Path.GetFullPath(arg);
-                if (string.Equals(Path.GetExtension(full), ".pdf", StringComparison.OrdinalIgnoreCase)
-                    && File.Exists(full))
+                if (FileAssociationService.IsSupportedFile(full) && File.Exists(full))
                 {
                     StartupFilePath = full;
                     break;

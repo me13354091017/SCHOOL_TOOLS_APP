@@ -5,88 +5,141 @@ using Microsoft.Win32;
 
 namespace SchoolPdf.Services;
 
-/// <summary>.pdf 文件关联注册（仅 HKCU，无需管理员）：
-/// 注册带 DefaultIcon 的正经 ProgID，让关联文件显示 pdf.ico 图标；
-/// 不碰 UserChoice（hash 保护，第三方写必被系统回滚）——用户需在"选择其他应用"里
-/// 重选一次本应用，UserChoice 指到本 ProgID 后图标即生效。</summary>
+/// <summary>可在「默认打开方式」中设置的文档类别。</summary>
+internal enum FileAssociationCategory
+{
+    Pdf,
+    Ppt,
+    Video,
+    Word
+}
+
+internal sealed record FileAssociationSpec(
+    FileAssociationCategory Category,
+    string ProgId,
+    string DisplayName,
+    string IconFile,
+    string[] Extensions,
+    string ChoosePlaceholderText);
+
+/// <summary>文件关联注册（仅 HKCU，无需管理员）：
+/// 为 PDF / PPT / 视频 / Word 注册带 DefaultIcon 的正经 ProgID，让关联文件显示应用图标；
+/// 不碰 UserChoice（hash 保护，第三方写必被系统回滚）——用户需在“选择其他应用”里重选一次本应用。</summary>
 internal static class FileAssociationService
 {
-    private const string ProgId = "SCHOOL_TOOLS.PDF";
+    private static readonly string[] VideoExtensions =
+        [".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".flv", ".m4v"];
 
-    /// <summary>注册/刷新 .pdf 关联用 ProgID（幂等：每次启动覆盖写同一组值，不累积）。
+    internal static readonly FileAssociationSpec PdfSpec = new(
+        FileAssociationCategory.Pdf, "SCHOOL_TOOLS.PDF", "PDF 文档", "pdf.ico", [".pdf", ".uink"], "%PDF-1.4\n%%EOF\n");
+    internal static readonly FileAssociationSpec PptSpec = new(
+        FileAssociationCategory.Ppt, "SCHOOL_TOOLS.PPT", "PPT 演示文稿", "app.ico", [".pptx", ".pptm", ".ppsx", ".ppsm"], "");
+    internal static readonly FileAssociationSpec VideoSpec = new(
+        FileAssociationCategory.Video, "SCHOOL_TOOLS.VIDEO", "视频文件", "app.ico", VideoExtensions, "");
+    internal static readonly FileAssociationSpec WordSpec = new(
+        FileAssociationCategory.Word, "SCHOOL_TOOLS.WORD", "Word 文档", "app.ico", [".docx", ".doc"], "");
+
+    internal static readonly FileAssociationSpec[] AllSpecs = [PdfSpec, PptSpec, VideoSpec, WordSpec];
+
+    internal static FileAssociationSpec SpecFor(FileAssociationCategory category) => category switch
+    {
+        FileAssociationCategory.Ppt => PptSpec,
+        FileAssociationCategory.Video => VideoSpec,
+        FileAssociationCategory.Word => WordSpec,
+        _ => PdfSpec
+    };
+
+    internal static bool IsPdfExtension(string ext) => ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase) || ext.Equals(".uink", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsPptExtension(string ext) => PptSpec.Extensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+    internal static bool IsVideoExtension(string ext) => VideoSpec.Extensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+    internal static bool IsWordExtension(string ext) => WordSpec.Extensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+    internal static bool IsSupportedFile(string path) => IsPdfExtension(Path.GetExtension(path)) || IsPptExtension(Path.GetExtension(path))
+        || IsVideoExtension(Path.GetExtension(path)) || IsWordExtension(Path.GetExtension(path));
+
+    /// <summary>注册/刷新全部类别关联用 ProgID（幂等：每次启动覆盖写同一组值，不累积）。
     /// 失败仅记日志，不阻塞启动。</summary>
     public static void Register()
     {
-        try
+        string exePath = Environment.ProcessPath
+            ?? Path.Combine(AppContext.BaseDirectory, "SCHOOL_TOOLS.exe");
+        foreach (var spec in AllSpecs)
         {
-            string exePath = Environment.ProcessPath
-                ?? Path.Combine(AppContext.BaseDirectory, "SCHOOL_TOOLS.exe");
-            string iconPath = Path.Combine(AppContext.BaseDirectory, "Resources", "pdf.ico");
-            if (!File.Exists(iconPath)) return;   // 图标未随包发布则不写，避免指向空路径
+            try
+            {
+                string iconPath = Path.Combine(AppContext.BaseDirectory, "Resources", spec.IconFile);
+                string iconValue = File.Exists(iconPath) ? iconPath : $"\"{exePath}\",0";
 
-            using var classes = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgId}");
-            classes.SetValue(null, "PDF 文档");                        // 显示名
-            using (var icon = classes.CreateSubKey("DefaultIcon"))
-                icon.SetValue(null, iconPath);                          // 文件图标 = pdf.ico
-            using (var cmd = classes.CreateSubKey(@"shell\open\command"))
-                cmd.SetValue(null, $"\"{exePath}\" \"%1\"");            // 启动参数打开
+                using var classes = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{spec.ProgId}");
+                classes.SetValue(null, spec.DisplayName);
+                using (var icon = classes.CreateSubKey("DefaultIcon"))
+                    icon.SetValue(null, iconValue);
+                using (var cmd = classes.CreateSubKey(@"shell\open\command"))
+                    cmd.SetValue(null, $"\"{exePath}\" \"%1\"");
 
-            // 挂进 .pdf 的候选 ProgID 列表（"选择其他应用"里出现本应用的正经 ProgID）
-            using var pdf = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.pdf\OpenWithProgids");
-            pdf.SetValue(ProgId, string.Empty);
-        }
-        catch (Exception ex)
-        {
-            App.Log("FileAssociationService.Register", ex);
+                foreach (var ext in spec.Extensions)
+                {
+                    using var with = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}\OpenWithProgids");
+                    with.SetValue(spec.ProgId, string.Empty);
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log($"FileAssociationService.Register.{spec.ProgId}", ex);
+            }
         }
     }
 
-    /// <summary>UserChoice 键路径（Windows 8+ 对其加显式 Deny SetValue，禁止第三方直写）。</summary>
-    private const string UserChoicePath =
-        @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice";
+    private static string UserChoicePathFor(string ext) =>
+        $@"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{ext}\UserChoice";
 
-    /// <summary>把 .pdf 设为本应用默认：已是默认先判成功 → 写扩展名默认 ProgID →
+    /// <summary>把指定类别的全部扩展名设为本应用默认：已是默认先判成功 → 写扩展名默认 ProgID →
     /// 尝试直写 UserChoice\ProgId → 被 Deny 拦截则删除 UserChoice 键回落到 HKCU 类默认 ProgID。
     /// 失败返回 false 并带提示信息（交调用方弹框引导手动设置）。</summary>
-    public static bool TrySetAsDefaultPdf(out string? error)
+    public static bool TrySetAsDefault(FileAssociationCategory category, out string? error)
     {
         error = null;
+        var spec = SpecFor(category);
         try
         {
             Register();   // 确保 ProgID / 图标 / 打开命令为当前 exe 的最新值
 
-            // 1) 已是默认 → 直接成功（UserChoice 读权限人人有，不会抛）
-            using (var cur = Registry.CurrentUser.OpenSubKey(UserChoicePath))
+            // 1) 全部扩展名已是默认 → 直接成功（UserChoice 读权限人人有，不会抛）
+            bool allDefault = true;
+            foreach (var ext in spec.Extensions)
             {
-                if (ProgId.Equals(cur?.GetValue("ProgId") as string, StringComparison.OrdinalIgnoreCase))
+                using var cur = Registry.CurrentUser.OpenSubKey(UserChoicePathFor(ext));
+                if (!spec.ProgId.Equals(cur?.GetValue("ProgId") as string, StringComparison.OrdinalIgnoreCase))
                 {
-                    SHChangeNotify(0x08000000 /*SHCNE_ASSOCCHANGED*/, 0x1000, IntPtr.Zero, IntPtr.Zero);
-                    return true;
+                    allDefault = false;
+                    break;
                 }
+            }
+            if (allDefault)
+            {
+                SHChangeNotify(0x08000000 /*SHCNE_ASSOCCHANGED*/, 0x1000, IntPtr.Zero, IntPtr.Zero);
+                return true;
             }
 
             // 2) 扩展名默认 ProgID（HKCU 优先于 HKLM；删除 UserChoice 后系统回落到它）
-            using (var ext = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.pdf"))
-                ext.SetValue(null, ProgId);
+            foreach (var ext in spec.Extensions)
+            {
+                using var extKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}");
+                extKey.SetValue(null, spec.ProgId);
 
-            // 3) 尝试直写 UserChoice（兼容未被 Deny 的环境）
-            try
-            {
-                using var uc = Registry.CurrentUser.CreateSubKey(UserChoicePath);
-                uc.SetValue("ProgId", ProgId);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // 4) 被显式 Deny SetValue 拦截 → 删掉 UserChoice 键（父键 FullControl，Deny 不含 DELETE），
-                //    不重建：无 UserChoice 时系统按 HKCR 合并规则回落到第 2 步的 HKCU 类默认。
-                //    .NET 的 DeleteSubKey 在本机被拒（见 error.log），改走只校验子键 DELETE 权限的直删路径；
-                //    删没删掉以回读为准，删不掉就原样抛出 → 外层红条文案不变。
-                if (TryDeleteUserChoice())
+                // 3) 尝试直写 UserChoice（兼容未被 Deny 的环境）
+                try
                 {
-                    SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero);
-                    return true;
+                    using var uc = Registry.CurrentUser.CreateSubKey(UserChoicePathFor(ext));
+                    uc.SetValue("ProgId", spec.ProgId);
                 }
-                throw;
+                catch (UnauthorizedAccessException)
+                {
+                    // 4) 被显式 Deny SetValue 拦截 → 删掉 UserChoice 键（父键 FullControl，Deny 不含 DELETE），
+                    //    不重建：无 UserChoice 时系统按 HKCR 合并规则回落到第 2 步的 HKCU 类默认。
+                    if (TryDeleteUserChoice(ext))
+                        continue;
+                    throw;
+                }
             }
 
             SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero);
@@ -94,24 +147,28 @@ internal static class FileAssociationService
         }
         catch (Exception ex)
         {
-            App.Log("FileAssociationService.TrySetAsDefaultPdf", ex);
+            App.Log($"FileAssociationService.TrySetAsDefault.{spec.ProgId}", ex);
             error = $"设置默认程序失败，请手动在系统设置中设置：{ex.Message}";
             return false;
         }
     }
 
+    /// <summary>兼容旧入口：设置 .pdf 默认关联。</summary>
+    public static bool TrySetAsDefaultPdf(out string? error) => TrySetAsDefault(FileAssociationCategory.Pdf, out error);
+
     /// <summary>删除 UserChoice 键：.NET DeleteSubKey 在本机被拒，依次尝试 RegDeleteKeyEx 直删、
     /// reg.exe delete（独立进程隐藏窗口），成败一律以回读键是否还在为准；过程异常只记日志。</summary>
-    private static bool TryDeleteUserChoice()
+    private static bool TryDeleteUserChoice(string ext)
     {
+        string path = UserChoicePathFor(ext);
         // A) Win32 直删：只校验子键 DELETE 权限（父键 FullControl 已授予）
         try
         {
             const int errorFileNotFound = 2;
             int hr = RegDeleteKeyEx(new IntPtr(unchecked((int)0x80000001)) /*HKEY_CURRENT_USER*/,
-                UserChoicePath, 0, 0);
+                path, 0, 0);
             if (hr == 0 || hr == errorFileNotFound)
-                return !UserChoiceExists();
+                return !UserChoiceExists(ext);
             App.LogText($"FileAssociationService.DeleteUserChoice RegDeleteKeyEx hr={hr}");
         }
         catch (Exception ex)
@@ -125,7 +182,7 @@ internal static class FileAssociationService
             using var p = Process.Start(new ProcessStartInfo
             {
                 FileName = "reg.exe",
-                Arguments = $"delete \"HKCU\\{UserChoicePath}\" /f",
+                Arguments = $"delete \"HKCU\\{path}\" /f",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -135,7 +192,7 @@ internal static class FileAssociationService
             {
                 p.WaitForExit(5000);
                 if (p.ExitCode == 0)
-                    return !UserChoiceExists();
+                    return !UserChoiceExists(ext);
                 App.LogText($"FileAssociationService.DeleteUserChoice reg.exe exit={p.ExitCode}");
             }
         }
@@ -144,13 +201,13 @@ internal static class FileAssociationService
             App.Log("FileAssociationService.DeleteUserChoice.reg", ex);
         }
 
-        return !UserChoiceExists();
+        return !UserChoiceExists(ext);
     }
 
     /// <summary>UserChoice 键当前是否存在（删除是否生效的唯一判据）。</summary>
-    private static bool UserChoiceExists()
+    private static bool UserChoiceExists(string ext)
     {
-        using var k = Registry.CurrentUser.OpenSubKey(UserChoicePath);
+        using var k = Registry.CurrentUser.OpenSubKey(UserChoicePathFor(ext));
         return k != null;
     }
 
@@ -158,13 +215,15 @@ internal static class FileAssociationService
     /// UserChoice——第三方直写/删键必被 Deny 拦截，只能走系统入口）。
     /// 主路径本进程直调 SHOpenWithDialog：owner 保证对话框在主窗口之上、阻塞至关闭、返回 HRESULT 可落日志；
     /// hr≠0 回退 rundll32 OpenAs_RunDLL。Win10 起系统忽略注册类标志，"始终使用"是否提供由系统选择器决定。</summary>
-    public static void OpenChooseAppDialog(IntPtr ownerHwnd)
+    public static void OpenChooseAppDialog(IntPtr ownerHwnd, FileAssociationCategory category = FileAssociationCategory.Pdf)
     {
         try
         {
-            string path = Path.Combine(Path.GetTempPath(), "SCHOOL_TOOLS-associate.pdf");
+            var spec = SpecFor(category);
+            string ext = spec.Extensions[0];
+            string path = Path.Combine(Path.GetTempPath(), $"SCHOOL_TOOLS-associate-{spec.ProgId.ToLowerInvariant()}{ext}");
             if (!File.Exists(path))
-                File.WriteAllText(path, "%PDF-1.4\n%%EOF\n");
+                File.WriteAllText(path, spec.ChoosePlaceholderText);
 
             var info = new OpenAsInfo
             {

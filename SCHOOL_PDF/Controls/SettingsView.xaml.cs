@@ -57,6 +57,35 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     /// <summary>视频默认音量回填期间的重入守卫。</summary>
     private bool _videoDefaultVolumeSync;
 
+    /// <summary>顶层导航程序化选中时的重入守卫。</summary>
+    private bool _syncingNav;
+
+    private bool _overrideSubscribed;
+    private string? _pendingSection;
+
+    /// <summary>各顶级分类下的子栏目（顺序即横向导航顺序）。</summary>
+    private static readonly (string Tag, string Label)[] GeneralSubPages =
+    {
+        ("appearance", "应用主题"), ("writing", "墨迹书写"), ("inkrecog", "墨迹纠正"), ("palmerase", "手掌擦除"),
+        ("boardbar", "画板书写"), ("datastorage", "数据存储"), ("update", "应用更新"), ("about", "关于应用")
+    };
+    private static readonly (string Tag, string Label)[] PdfSubPages =
+    {
+        ("pdfbar", "PDF 阅读"), ("pdfoverride", "覆盖通用设置"), ("pdfdefault", "默认打开方式")
+    };
+    private static readonly (string Tag, string Label)[] PptSubPages =
+    {
+        ("ppt", "PPT 放映与批注"), ("pptoverride", "覆盖通用设置"), ("pptdefault", "默认打开方式")
+    };
+    private static readonly (string Tag, string Label)[] VideoSubPages =
+    {
+        ("video", "视频播放与批注"), ("videooverride", "覆盖通用设置"), ("videodefault", "默认打开方式")
+    };
+    private static readonly (string Tag, string Label)[] WordSubPages =
+    {
+        ("word", "Word 文档与批注"), ("wordoverride", "覆盖通用设置"), ("worddefault", "默认打开方式")
+    };
+
     /// <summary>画笔色下拉 18 档显示名（偶数=浅色/亮系，奇数=深色/暗系；暗系粉按「深色紫」显示）。</summary>
     private static readonly string[] DefaultPenColorNames =
     {
@@ -149,9 +178,31 @@ public partial class SettingsView : System.Windows.Controls.UserControl
                 VideoDefaultVolumeSlider.Value = savedVolume;
                 _videoDefaultVolumeSync = false;
                 VideoDefaultVolumeValue.Text = $"{savedVolume}%";
+                HookOverrideSettings(vm);
+                vm.RefreshInterfaceOverrides();
                 ApplyUpdateState();
             }
         };
+    }
+
+    /// <summary>订阅四类界面覆盖设置：任一覆盖开关/值变化即存盘并刷新当前界面生效值。</summary>
+    private void HookOverrideSettings(MainViewModel vm)
+    {
+        if (_overrideSubscribed)
+            return;
+        _overrideSubscribed = true;
+        foreach (var mode in new[]
+                 {
+                     vm.Settings.PdfOverride, vm.Settings.PptOverride,
+                     vm.Settings.VideoOverride, vm.Settings.WordOverride
+                 })
+        {
+            mode.PropertyChanged += (_, _) =>
+            {
+                SettingsService.Save(vm.Settings);
+                vm.RefreshInterfaceOverrides();
+            };
+        }
     }
 
     /// <summary>点击强调按钮 → Carrot 取色窗口，确定后应用强调色 + 存盘。</summary>
@@ -180,9 +231,21 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     /// 失败走错误态浮动通知（固定文案，异常详情在 Data\error.log）并呼出系统「打开方式」对话框，
     /// 由用户选本应用一次、系统写入合法 UserChoice（均 3 秒自动消失，不打断操作）。</summary>
     private void SetDefaultPdfApp_Click(object sender, RoutedEventArgs e)
+        => SetDefaultAssociation(FileAssociationCategory.Pdf, "PDF");
+
+    private void SetDefaultPptApp_Click(object sender, RoutedEventArgs e)
+        => SetDefaultAssociation(FileAssociationCategory.Ppt, "PPT");
+
+    private void SetDefaultVideoApp_Click(object sender, RoutedEventArgs e)
+        => SetDefaultAssociation(FileAssociationCategory.Video, "视频");
+
+    private void SetDefaultWordApp_Click(object sender, RoutedEventArgs e)
+        => SetDefaultAssociation(FileAssociationCategory.Word, "Word 文档");
+
+    private void SetDefaultAssociation(FileAssociationCategory category, string label)
     {
-        if (FileAssociationService.TrySetAsDefaultPdf(out _))
-            ShowFloatingTipFromOwner("已成功设置为默认PDF打开应用",
+        if (FileAssociationService.TrySetAsDefault(category, out _))
+            ShowFloatingTipFromOwner($"已成功设置为默认{label}打开应用",
                 iNKORE.UI.WPF.Modern.Controls.InfoBarSeverity.Success);
         else
         {
@@ -190,8 +253,8 @@ public partial class SettingsView : System.Windows.Controls.UserControl
                 iNKORE.UI.WPF.Modern.Controls.InfoBarSeverity.Error);
             // owner=主窗口句柄：对话框必在本窗口之上，阻塞至关闭（SHOpenWithDialog 失败时服务内部回退 rundll32）
             var owner = Window.GetWindow(this);
-            FileAssociationService.OpenChooseAppDialog(
-                owner is null ? IntPtr.Zero : new System.Windows.Interop.WindowInteropHelper(owner).Handle);
+            var hwnd = owner is null ? IntPtr.Zero : new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+            FileAssociationService.OpenChooseAppDialog(hwnd, category);
         }
     }
 
@@ -204,15 +267,20 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             App.LogText("FloatingTip 不可用（无 MainWindow 宿主）：" + message);
     }
 
-    /// <summary>默认选中"墨迹书写"导航项（首个 MenuItem）；若外部已定位到 PPT/视频等分区则保持该分区。</summary>
+    /// <summary>默认选中「通用设置 → 应用主题」；若外部已定位到某分区则保持。</summary>
     private void SelectDefaultItem()
     {
-        if (SettingsNav.SelectedItem == null && SettingsNav.MenuItems.Count > 0)
-            SettingsNav.SelectedItem = SettingsNav.MenuItems[0];
-        if (SettingsNav.SelectedItem is NavigationViewItem item && item.Tag is string tag)
+        if (!string.IsNullOrEmpty(_pendingSection))
+        {
+            string pending = _pendingSection;
+            _pendingSection = null;
+            ShowSection(pending);
+            return;
+        }
+        if (SettingsNav.SelectedItem is NavigationViewItem item && item.Tag is string tag && !string.IsNullOrEmpty(tag))
             ShowSection(tag);
         else
-            ShowSection("writing");
+            ShowSection("appearance");
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
@@ -227,9 +295,107 @@ public partial class SettingsView : System.Windows.Controls.UserControl
 
     private void SettingsNav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (sender.SelectedItem is not NavigationViewItem item)
+        if (_syncingNav)
             return;
-        ShowSection(item.Tag as string ?? "writing");
+        if (sender.SelectedItem is not NavigationViewItem item || item.Tag is not string tag)
+            return;
+        // 顶级分类切换：定位到该分类下的首个子栏目
+        ShowSection(tag);
+    }
+
+    private void SubNavButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag })
+            ShowSection(tag);
+    }
+
+    /// <summary>把旧 tag / 顶级分类 tag 归一到 (顶级页, 子栏目, 目标分区控件)。</summary>
+    private Grid ResolveSection(string? tag, out string page, out string sub)
+    {
+        string raw = (tag ?? string.Empty).Trim();
+        if (raw.Length == 0)
+            raw = "appearance";
+
+        page = raw switch
+        {
+            "general" or "appearance" or "writing" or "inkrecog" or "palmerase" or "boardbar"
+                or "datastorage" or "update" or "about" => "general",
+            "pdf" or "pdfbar" or "pdfoverride" or "pdfdefault" => "pdf",
+            "ppt" or "pptoverride" or "pptdefault" => "ppt",
+            "video" or "videooverride" or "videodefault" => "video",
+            "word" or "wordoverride" or "worddefault" => "word",
+            _ => "general"
+        };
+
+        var pages = page switch
+        {
+            "pdf" => PdfSubPages,
+            "ppt" => PptSubPages,
+            "video" => VideoSubPages,
+            "word" => WordSubPages,
+            _ => GeneralSubPages
+        };
+        if (pages.Any(p => p.Tag == raw))
+            sub = raw;
+        else
+            sub = pages[0].Tag;
+
+        Grid target = sub switch
+        {
+            "appearance" => AppearanceSection,
+            "writing" => WritingSection,
+            "inkrecog" => InkRecognitionSection,
+            "palmerase" => PalmEraseSection,
+            "boardbar" => BoardBarSection,
+            "datastorage" => DataStorageSection,
+            "update" => UpdateSection,
+            "about" => AboutSection,
+            "pdfbar" => PdfBarSection,
+            "pdfoverride" => PdfOverrideSection,
+            "pdfdefault" => PdfDefaultSection,
+            "ppt" => PptSection,
+            "pptoverride" => PptOverrideSection,
+            "pptdefault" => PptDefaultSection,
+            "video" => VideoSection,
+            "videooverride" => VideoOverrideSection,
+            "videodefault" => VideoDefaultSection,
+            "word" => WordSection,
+            "wordoverride" => WordOverrideSection,
+            "worddefault" => WordDefaultSection,
+            _ => AppearanceSection
+        };
+        return target;
+    }
+
+    private void RefreshSubNav(string page, string activeSub)
+    {
+        var pages = page switch
+        {
+            "pdf" => PdfSubPages,
+            "ppt" => PptSubPages,
+            "video" => VideoSubPages,
+            "word" => WordSubPages,
+            _ => GeneralSubPages
+        };
+        SubNavPanel.Children.Clear();
+        foreach (var (tag, label) in pages)
+        {
+            var button = new Button
+            {
+                Content = label,
+                Tag = tag,
+                Margin = new Thickness(0, 0, 8, 0),
+                Padding = new Thickness(14, 6, 14, 6),
+                FontSize = 13,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (tag == activeSub)
+                button.SetResourceReference(FrameworkElement.StyleProperty,
+                    iNKORE.UI.WPF.Modern.ThemeKeys.AccentButtonStyleKey);
+            button.Click += SubNavButton_Click;
+            SubNavPanel.Children.Add(button);
+        }
     }
 
     private void SettingsView_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
@@ -238,19 +404,14 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             return;
 
         ScrollViewer? scrollViewer = null;
-        FrameworkElement[] sections =
-        [
-            WritingSection, AppearanceSection, PdfBarSection, BoardBarSection, PptSection, VideoSection,
-            InkRecognitionSection, PalmEraseSection, DataStorageSection, UpdateSection, AboutSection
-        ];
-        foreach (var section in sections)
+        foreach (UIElement child in ContentRoot.Children)
         {
-            if (section.Visibility != Visibility.Visible)
-                continue;
-            scrollViewer = FindScrollViewer(section);
-            break;
+            if (child is Grid { Visibility: Visibility.Visible } grid && Grid.GetRow(grid) == 1)
+            {
+                scrollViewer = FindScrollViewer(grid);
+                break;
+            }
         }
-
         if (scrollViewer is null || scrollViewer.ScrollableHeight <= 0)
             return;
 
@@ -272,51 +433,47 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         return null;
     }
 
-    /// <summary>供外部从指定工作区打开设置时定位到对应独立分区（PDF=pdfbar，PPT=ppt，视频=video）。</summary>
+    /// <summary>供外部从指定工作区打开设置时定位：兼容旧 tag（writing/pdfbar/ppt/video/word 等）并自动选中对应顶级分类与子栏目。</summary>
     public void SelectSection(string tag)
     {
         if (string.IsNullOrWhiteSpace(tag))
             return;
-        NavigationViewItem? target = null;
-        foreach (var item in SettingsNav.MenuItems)
+        if (!IsLoaded)
         {
-            if (item is NavigationViewItem nav && string.Equals(nav.Tag as string, tag, StringComparison.Ordinal))
-            {
-                target = nav;
-                break;
-            }
+            _pendingSection = tag;
+            return;
         }
-        if (target == null)
+        ShowSection(tag);
+    }
+
+    /// <summary>切换设置页：顶级分类（general/pdf/ppt/video/word）+ 子栏目（appearance/writing/pdfbar/pdfoverride/ppt/pptoverride/word 等）。</summary>
+    private void ShowSection(string tag)
+    {
+        Grid target = ResolveSection(tag, out string page, out string activeSub);
+        _syncingNav = true;
+        try
         {
-            foreach (var item in SettingsNav.FooterMenuItems)
+            foreach (var menuItem in SettingsNav.MenuItems)
             {
-                if (item is NavigationViewItem nav && string.Equals(nav.Tag as string, tag, StringComparison.Ordinal))
+                if (menuItem is NavigationViewItem nav && string.Equals(nav.Tag as string, page, StringComparison.Ordinal))
                 {
-                    target = nav;
+                    SettingsNav.SelectedItem = nav;
                     break;
                 }
             }
         }
-        if (target != null)
-            SettingsNav.SelectedItem = target;
-        ShowSection(tag);
-    }
+        finally
+        {
+            _syncingNav = false;
+        }
+        RefreshSubNav(page, activeSub);
 
-    /// <summary>依导航选择切换右侧设置区（writing=墨迹书写，appearance=应用主题，pdfbar=PDF设置，boardbar=画板书写，ppt=PPT设置，video=视频设置，inkrecog=墨迹识别，about=关于应用）。</summary>
-    private void ShowSection(string tag)
-    {
-        WritingSection.Visibility = tag == "writing" ? Visibility.Visible : Visibility.Collapsed;
-        AppearanceSection.Visibility = tag == "appearance" ? Visibility.Visible : Visibility.Collapsed;
-        PdfBarSection.Visibility = tag == "pdfbar" ? Visibility.Visible : Visibility.Collapsed;
-        BoardBarSection.Visibility = tag == "boardbar" ? Visibility.Visible : Visibility.Collapsed;
-        PptSection.Visibility = tag == "ppt" ? Visibility.Visible : Visibility.Collapsed;
-        VideoSection.Visibility = tag == "video" ? Visibility.Visible : Visibility.Collapsed;
-        InkRecognitionSection.Visibility = tag == "inkrecog" ? Visibility.Visible : Visibility.Collapsed;
-        PalmEraseSection.Visibility = tag == "palmerase" ? Visibility.Visible : Visibility.Collapsed;
-        DataStorageSection.Visibility = tag == "datastorage" ? Visibility.Visible : Visibility.Collapsed;
-        UpdateSection.Visibility = tag == "update" ? Visibility.Visible : Visibility.Collapsed;
-        AboutSection.Visibility = tag == "about" ? Visibility.Visible : Visibility.Collapsed;
-        if (tag == "update")
+        foreach (UIElement child in ContentRoot.Children)
+        {
+            if (child is Grid grid && Grid.GetRow(grid) == 1)
+                grid.Visibility = ReferenceEquals(grid, target) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (activeSub == "update")
             ApplyUpdateState();   // 进入更新页时按最新状态渲染（启动初始化可能晚于本控件 Loaded）
     }
 
@@ -488,6 +645,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         if (Vm is not { } vm)
             return;
         vm.InkTool.ShowPenCursor = vm.Settings.IsShowCursor;
+        vm.RefreshInterfaceOverrides();
         PenCursorChanged?.Invoke(vm.Settings.IsShowCursor);   // 同步黑板即时生效
         SettingsService.Save(vm.Settings);
     }
@@ -497,6 +655,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         if (Vm is not { } vm)
             return;
         vm.InkTool.FitToCurve = vm.Settings.IsFitToCurve;
+        vm.RefreshInterfaceOverrides();
         InkSmoothChanged?.Invoke(vm.Settings.IsFitToCurve);   // 同步黑板即时生效
         SettingsService.Save(vm.Settings);
     }
@@ -505,6 +664,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     {
         if (Vm is not { } vm)
             return;
+        vm.RefreshInterfaceOverrides();
         HighlighterPressureChanged?.Invoke(vm.Settings.HighlighterPressureEnabled);   // 同步 PDF 与画板即时生效
         SettingsService.Save(vm.Settings);
     }
@@ -514,6 +674,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         if (Vm is not { } vm)
             return;
         vm.InkTool.BrushInkStyleEnabled = vm.Settings.BrushInkStyleEnabled;   // PDF 侧即时生效（重建 DA → 刷新笔尖光标）
+        vm.RefreshInterfaceOverrides();
         BrushInkStyleChanged?.Invoke(vm.Settings.BrushInkStyleEnabled);       // 同步画板
         SettingsService.Save(vm.Settings);
     }
@@ -523,6 +684,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         if (Vm is not { } vm)
             return;
         vm.InkTool.HighlighterInkStyleEnabled = vm.Settings.HighlighterInkStyleEnabled;   // PDF 侧即时生效（重建 DA → 刷新笔尖光标）
+        vm.RefreshInterfaceOverrides();
         HighlighterInkStyleChanged?.Invoke(vm.Settings.HighlighterInkStyleEnabled);       // 同步画板
         SettingsService.Save(vm.Settings);
     }
@@ -535,6 +697,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         int style = PenStyleMap[ComboBoxPenStyle.SelectedIndex];
         vm.Settings.InkStyle = style;
         vm.InkTool.InkStyle = style;   // PDF 侧即时生效（PropertyChanged → MainWindow.RefreshTimePressureArmed）
+        vm.RefreshInterfaceOverrides();
         UpdateTimePenCardVisibility();
         SettingsService.Save(vm.Settings);
         PenStyleChanged?.Invoke(style);
@@ -752,6 +915,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             return;
         // 写 VM 即经既有 PropertyChanged 链传播：PDF 引擎 + 画板墨迹面板镜像（MainWindow.ApplyInkToShapeEnabled）。
         vm.InkTool.IsInkToShapeEnabled = vm.Settings.IsInkToShapeEnabled;
+        vm.RefreshInterfaceOverrides();
         SettingsService.Save(vm.Settings);
     }
 
@@ -772,6 +936,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     {
         if (Vm is not { } vm)
             return;
+        vm.RefreshInterfaceOverrides();
         SettingsService.Save(vm.Settings);
         PauseInkToShapeChanged?.Invoke();
     }
@@ -872,8 +1037,9 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     {
         if (Vm is not { } vm)
             return;
+        vm.RefreshInterfaceOverrides();
         SettingsService.Save(vm.Settings);
-        if (!vm.Settings.IsAutoSaveInk)
+        if (!vm.Settings.EffectiveAutoSaveInk("pdf"))
             vm.StopInkPersistence();   // DocumentClosing → MainWindow.FlushInkStore → InkStore=null
     }
 
@@ -890,6 +1056,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     {
         if (Vm is not { } vm)
             return;
+        vm.RefreshInterfaceOverrides();
         SettingsService.Save(vm.Settings);
     }
 

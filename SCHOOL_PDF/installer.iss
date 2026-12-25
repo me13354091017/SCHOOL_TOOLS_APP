@@ -6,7 +6,7 @@
 #define MyAppName "SCHOOL_TOOLS"
 #ifndef MyAppVersion
   ; 默认版本号；正式版直接改这里，CI 用 /DMyAppVersion=1.2.2 覆盖
-  #define MyAppVersion "1.2.2"
+  #define MyAppVersion "1.0.1-beta.1"
 #endif
 #ifndef MyBuildLabel
   ; 测试构建显示后缀（如 -beta.1）；应用版本号仍取 MyAppVersion
@@ -21,6 +21,17 @@
 #define MyAppUInkAssocName "UInk 墨迹"
 #define MyAppUInkAssocExt ".uink"
 #define MyAppUInkAssocKey "SCHOOL_TOOLS.UINK"
+#define MyAppPptAssocName "PPT 演示文稿"
+#define MyAppPptAssocKey "SCHOOL_TOOLS.PPT"
+#define MyAppVideoAssocName "视频文件"
+#define MyAppVideoAssocKey "SCHOOL_TOOLS.VIDEO"
+#define MyAppWordAssocName "Word 文档"
+#define MyAppWordAssocKey "SCHOOL_TOOLS.WORD"
+
+; 各类型关联扩展（与 FileAssociationService 保持一致）
+#define PptExts ".pptx,.pptm,.ppsx,.ppsm"
+#define VideoExts ".mp4,.mkv,.avi,.mov,.wmv,.webm,.flv,.m4v"
+#define WordExts ".docx,.doc"
 
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
@@ -84,6 +95,7 @@ Source: "Resources\uink.ico"; DestDir: "{app}\Resources"; Flags: ignoreversion
 ; 覆盖安装保留 Data：本节不登记 Data，安装期也无任何删除逻辑，同 AppId 升级只覆盖已登记文件
 
 [Registry]
+; PDF 与 UInk：应用内“设为默认”维护默认 ProgID；安装时登记候选打开方式与图标
 Root: HKA; Subkey: "Software\Classes\{#MyAppAssocExt}\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\{#MyAppAssocKey}"; ValueType: string; ValueName: ""; ValueData: "{#MyAppAssocName}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\{#MyAppAssocKey}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Resources\pdf.ico,0"
@@ -93,6 +105,32 @@ Root: HKA; Subkey: "Software\Classes\{#MyAppUInkAssocExt}"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\{#MyAppUInkAssocKey}"; ValueType: string; ValueName: ""; ValueData: "{#MyAppUInkAssocName}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\{#MyAppUInkAssocKey}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Resources\uink.ico,0"
 Root: HKA; Subkey: "Software\Classes\{#MyAppUInkAssocKey}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+; MyAppPptAssocKey 关联（.pptx / .pptm / .ppsx / .ppsm）
+Root: HKA; Subkey: "Software\Classes\{#MyAppPptAssocKey}"; ValueType: string; ValueName: ""; ValueData: "{#MyAppPptAssocName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#MyAppPptAssocKey}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Resources\app.ico,0"
+Root: HKA; Subkey: "Software\Classes\{#MyAppPptAssocKey}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.pptx\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppPptAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.pptm\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppPptAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ppsx\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppPptAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ppsm\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppPptAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+; MyAppVideoAssocKey 关联（.mp4 / .mkv / .avi / .mov / .wmv / .webm / .flv / .m4v）
+Root: HKA; Subkey: "Software\Classes\{#MyAppVideoAssocKey}"; ValueType: string; ValueName: ""; ValueData: "{#MyAppVideoAssocName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#MyAppVideoAssocKey}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Resources\app.ico,0"
+Root: HKA; Subkey: "Software\Classes\{#MyAppVideoAssocKey}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppVideoAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+; MyAppWordAssocKey 关联（.docx / .doc）
+Root: HKA; Subkey: "Software\Classes\{#MyAppWordAssocKey}"; ValueType: string; ValueName: ""; ValueData: "{#MyAppWordAssocName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#MyAppWordAssocKey}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Resources\app.ico,0"
+Root: HKA; Subkey: "Software\Classes\{#MyAppWordAssocKey}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppWordAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.doc\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppWordAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -133,7 +171,7 @@ begin
 
   // 已安装检测：读卸载注册表 InstallLocation（InitializeSetup 阶段 app 常量尚未初始化，不能用它）
   AlreadyInstalled := RegQueryStringValue(HKCU,
-      'Software\Microsoft\Windows\CurrentVersion\Uninstall\{1CFCD324-5CE2-42E6-8A47-C235C9EABD09}_is1',
+      'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8b1ee97b-32ad-4dbf-81b6-5b637393188f}_is1',
       'InstallLocation', Dir) and FileExists(AddBackslash(Dir) + '{#MyAppExeName}');
 
   { 防多开（同名互斥体已存在 = 另一个安装实例正在运行） }
@@ -192,31 +230,60 @@ begin
     Exec(ExpandConstant('{app}\{#MyAppExeName}'), '', '', SW_SHOW, ewNoWait, Rc);
 end;
 
-{ 卸载：解绑 .pdf 默认关联（仅当指向本应用）+ 清理自注册 ProgID。用户数据保留在 LocalAppData。 }
+function IsSchoolToolsProgId(const ProgId: String): Boolean;
+begin
+  Result := (CompareText(ProgId, 'SCHOOL_TOOLS.PDF') = 0) or
+            (CompareText(ProgId, 'SCHOOL_TOOLS.UINK') = 0) or
+            (CompareText(ProgId, 'SCHOOL_TOOLS.PPT') = 0) or
+            (CompareText(ProgId, 'SCHOOL_TOOLS.VIDEO') = 0) or
+            (CompareText(ProgId, 'SCHOOL_TOOLS.WORD') = 0);
+end;
+
+{ 卸载：解绑本应用设为默认的各类型关联（仅当指向本应用）+ 清理自注册 ProgID。用户数据保留在 LocalAppData。 }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ProgId: String;
+  I: Integer;
+  Exts: array[0..15] of String;
+  ProgIds: array[0..4] of String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    { 1) UserChoice 指向本应用才删除——不动用户其他的默认选择 }
-    if RegQueryStringValue(HKCU,
-         'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice',
-         'ProgId', ProgId) and (CompareText(ProgId, 'SCHOOL_TOOLS.PDF') = 0) then
-      RegDeleteKeyIncludingSubkeys(HKCU,
-        'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice');
+    Exts[0] := '.pdf'; Exts[1] := '.uink';
+    Exts[2] := '.pptx'; Exts[3] := '.pptm'; Exts[4] := '.ppsx'; Exts[5] := '.ppsm';
+    Exts[6] := '.mp4'; Exts[7] := '.mkv'; Exts[8] := '.avi'; Exts[9] := '.mov';
+    Exts[10] := '.wmv'; Exts[11] := '.webm'; Exts[12] := '.flv'; Exts[13] := '.m4v';
+    Exts[14] := '.docx'; Exts[15] := '.doc';
+    ProgIds[0] := 'SCHOOL_TOOLS.PDF';
+    ProgIds[1] := 'SCHOOL_TOOLS.UINK';
+    ProgIds[2] := 'SCHOOL_TOOLS.PPT';
+    ProgIds[3] := 'SCHOOL_TOOLS.VIDEO';
+    ProgIds[4] := 'SCHOOL_TOOLS.WORD';
 
-    { 2) HKCU 类 .pdf 默认值指向本应用才删除（否则系统会回落到已删除的 ProgID） }
-    if RegQueryStringValue(HKCU, 'Software\Classes\.pdf', '', ProgId) and
-      (CompareText(ProgId, 'SCHOOL_TOOLS.PDF') = 0) then
-      RegDeleteValue(HKCU, 'Software\Classes\.pdf', '');
+    for I := 0 to 15 do
+    begin
+      { 1) UserChoice / HKCU 类默认值仅在指向本应用时删除，不动用户其他默认选择 }
+      if RegQueryStringValue(HKCU,
+           'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\' + Exts[I] + '\UserChoice',
+           'ProgId', ProgId) and IsSchoolToolsProgId(ProgId) then
+        RegDeleteKeyIncludingSubkeys(HKCU,
+          'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\' + Exts[I] + '\UserChoice');
+      if RegQueryStringValue(HKCU, 'Software\Classes\' + Exts[I], '', ProgId) and
+         IsSchoolToolsProgId(ProgId) then
+        RegDeleteValue(HKCU, 'Software\Classes\' + Exts[I], '');
 
-    { 3) 清理本应用运行时自注册的 ProgID 与 .pdf 候选列表项 }
-    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\SCHOOL_TOOLS.PDF');
-    RegDeleteValue(HKCU, 'Software\Classes\.pdf\OpenWithProgids', 'SCHOOL_TOOLS.PDF');
+      { 2) 清理候选打开方式与自注册 ProgID }
+      RegDeleteValue(HKCU, 'Software\Classes\' + Exts[I] + '\OpenWithProgids', 'SCHOOL_TOOLS.PDF');
+      RegDeleteValue(HKCU, 'Software\Classes\' + Exts[I] + '\OpenWithProgids', 'SCHOOL_TOOLS.UINK');
+      RegDeleteValue(HKCU, 'Software\Classes\' + Exts[I] + '\OpenWithProgids', 'SCHOOL_TOOLS.PPT');
+      RegDeleteValue(HKCU, 'Software\Classes\' + Exts[I] + '\OpenWithProgids', 'SCHOOL_TOOLS.VIDEO');
+      RegDeleteValue(HKCU, 'Software\Classes\' + Exts[I] + '\OpenWithProgids', 'SCHOOL_TOOLS.WORD');
+    end;
 
-    { 4) 通知 Shell 刷新文件图标与打开方式缓存 }
+    for I := 0 to 4 do
+      RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\' + ProgIds[I]);
+
+    { 3) 通知 Shell 刷新文件图标与打开方式缓存 }
     SHChangeNotify($08000000 {SHCNE_ASSOCCHANGED}, $1000, 0, 0);
-
   end;
 end;

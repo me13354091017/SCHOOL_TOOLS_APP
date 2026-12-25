@@ -55,3 +55,7 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# 本地编译资源（CI 按校验和下载，不入库）
+Resources/Fonts/
+Resources/Ocr/

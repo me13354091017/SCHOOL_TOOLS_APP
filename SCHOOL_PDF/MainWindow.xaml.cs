@@ -1,6 +1,7 @@
 ﻿using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -351,6 +352,11 @@ public partial class MainWindow : Window
         // 墨迹持久化接线（回调每次执行时现取 InkStore，库切换后自动指向新库，无需重挂）
         _viewModel.DocumentClosing += FlushInkStore;
         _viewModel.DocumentOpened += RestoreInkData;
+        _viewModel.InterfaceOverridesChanged += () =>
+        {
+            RefreshTimePressureArmed();
+            UpdateInkCursor();
+        };
         _viewModel.PagesInkReplaced += () =>
         {
             if (_viewModel.InkStore == null)
@@ -637,10 +643,7 @@ public partial class MainWindow : Window
             var path = App.StartupFilePath;
             App.StartupFilePath = null;
             if (path != null)
-                Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
-                    new Action(() => _ = string.Equals(System.IO.Path.GetExtension(path), ".uink", StringComparison.OrdinalIgnoreCase)
-                        ? _viewModel.OpenUInkFile(path)
-                        : _viewModel.OpenPdfFile(path)));
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => _ = OpenStartupFileAsync(path)));
         };
         // 应用更新启动流程（仅一次）：标记自清理 → 状态初始化 → 自动检查并下载 → 更新后首启弹更新日志
         Loaded += (_, _) =>
@@ -658,6 +661,53 @@ public partial class MainWindow : Window
             _cleanStartupDone = true;
             StartAutoCleanInkBackground();
         };
+    }
+
+    /// <summary>主界面「打开 Word」：选择 .docx / .doc 并转换打开（批注保存在原文档旁的 .uink 侧车）。</summary>
+    private async void OpenWord_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "打开 Word 文档",
+            Filter = "Word 文档 (*.docx;*.doc)|*.docx;*.doc|Word 文档 (*.docx)|*.docx|Word 97-2003 文档 (*.doc)|*.doc|所有文件 (*.*)|*.*",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+        if (_viewModel.HasPdf)
+            _viewModel.GoHomeCommand.Execute(null);
+        await _viewModel.OpenWordFile(dialog.FileName);
+    }
+
+    /// <summary>关联/命令行启动：按扩展名分发到 PDF / UInk / PPT / 视频 / Word 打开入口。</summary>
+    private async Task OpenStartupFileAsync(string path)
+    {
+        string ext = Path.GetExtension(path);
+        if (string.Equals(ext, ".uink", StringComparison.OrdinalIgnoreCase))
+        {
+            await _viewModel.OpenUInkFile(path);
+            return;
+        }
+        if (FileAssociationService.IsWordExtension(ext))
+        {
+            await _viewModel.OpenWordFile(path);
+            return;
+        }
+        if (FileAssociationService.IsPptExtension(ext))
+        {
+            if (_viewModel.HasPdf)
+                _viewModel.GoHomeCommand.Execute(null);
+            OpenPptFile(path);
+            return;
+        }
+        if (FileAssociationService.IsVideoExtension(ext))
+        {
+            if (_viewModel.HasPdf)
+                _viewModel.GoHomeCommand.Execute(null);
+            OpenVideoFile(path);
+            return;
+        }
+        await _viewModel.OpenPdfFile(path);
     }
 
     private bool _cleanStartupDone;   // 启动清理只跑一次（Loaded 可能因可见性变化再次触发）
@@ -2181,7 +2231,7 @@ public partial class MainWindow : Window
             var pageCanvasForPause = inkCanvas;
             _pauseTrackers[inkCanvas] = new PauseInkToShapeTracker(
                 inkCanvas,
-                isEnabled: () => _viewModel.Settings.IsPauseInkToShapeEnabled,
+                isEnabled: () => IsPauseInkToShapeEffective,
                 getDelayMs: () => _viewModel.Settings.PauseInkToShapeDelayMs,
                 getTolerancePx: () => _viewModel.Settings.PauseInkToShapeTolerancePx,
                 canTrigger: () => CanPauseTriggerPdf(pageCanvasForPause),
@@ -2371,6 +2421,39 @@ public partial class MainWindow : Window
             trace.Dispose();
     }
 
+    /// <summary>当前界面「停顿强制识别」有效值（通用 + 界面覆盖）。</summary>
+    private bool IsPauseInkToShapeEffective
+        => _viewModel.Settings.EffectivePauseInkToShapeEnabled(_viewModel.CurrentInkMode);
+    /// <summary>当前界面「荧光笔压力感应」有效值（通用 + 界面覆盖）。</summary>
+    private bool IsHighlighterPressureEffective
+        => _viewModel.Settings.EffectiveHighlighterPressureEnabled(_viewModel.CurrentInkMode);
+    /// <summary>当前界面「DDB 误迹自动查杀」有效值（通用 + 界面覆盖）。</summary>
+    private bool IsAutoDdbCleanEffective
+        => _viewModel.Settings.EffectiveAutoDdbClean(_viewModel.CurrentInkMode);
+
+    /// <summary>PPT / 视频等非 PDF 页面画布：不参与 PDF 多指自绘管线，始终走原生 InkCanvas + 专用触摸落墨。</summary>
+    private bool IsPresentationInkCanvas(InkCanvas canvas)
+        => ReferenceEquals(canvas, PptInkCanvas)
+           || ReferenceEquals(canvas, VideoInkCanvas)
+           || ReferenceEquals(canvas, VideoPlaybackInkCanvas);
+
+    private bool IsPdfInkCanvas(InkCanvas canvas) => !IsPresentationInkCanvas(canvas);
+
+    /// <summary>把当前可见的 PPT / 视频批注画布补登记进 _pageInkCanvases：
+    /// 文档切换 Reset 会清空该列表，若不补回，新画布收不到工具武装/缩放/时间笔锋状态（表现为 PPT 里写不了字）。</summary>
+    private void EnsureOverlayCanvasesRegistered()
+    {
+        if (_viewModel.IsPptWorkspaceVisible && PptInkCanvas != null && !_pageInkCanvases.Contains(PptInkCanvas))
+            _pageInkCanvases.Add(PptInkCanvas);
+        if (_viewModel.IsVideoWorkspaceVisible)
+        {
+            if (VideoInkCanvas != null && !_pageInkCanvases.Contains(VideoInkCanvas))
+                _pageInkCanvases.Add(VideoInkCanvas);
+            if (VideoPlaybackInkCanvas != null && !_pageInkCanvases.Contains(VideoPlaybackInkCanvas))
+                _pageInkCanvases.Add(VideoPlaybackInkCanvas);
+        }
+    }
+
     /// <summary>把「时间笔锋是否可用」（时间笔锋 + 画笔模式 + 非荧光笔）与缩放/压感开关同步给所有页面控制器。
     /// 失去武装时控制器会立即中断当前笔画并清空叠加层，避免模式切换残留湿墨。</summary>
     private void RefreshTimePressureArmed()
@@ -2393,7 +2476,7 @@ public partial class MainWindow : Window
                       && _viewModel.InkTool.ShapeDrawMode == 0;
         // 等宽：默认（开关关）荧光笔忽略硬件压力，开关开时荧光笔与软笔同权吃压；关闭笔锋(2)+硬笔同样走 WPF 渲染层开关（不再抬笔归一）
         bool ignorePressure = (_viewModel.InkTool.DrawingAttributes.IsHighlighter
-                               && !_viewModel.Settings.HighlighterPressureEnabled)
+                               && !IsHighlighterPressureEffective)
                               || (_viewModel.InkTool.InkStyle == 2 && !_viewModel.InkTool.PressureEnabled);
         // Inkeys 软笔（用户指定）：软笔 = 等宽 + DrawCurve 式平滑 + 圆头，不再按压力变粗细。
         // 时间笔锋（InkStyle 3）自己算逐点压力，必须保留压力通道，故排除。
@@ -2407,6 +2490,7 @@ public partial class MainWindow : Window
         if (inkeysSoftPen)
             _viewModel.InkTool.DrawingAttributes.StylusTip = StylusTip.Ellipse;   // Inkeys 软笔圆头（荧光笔的竖直矩形笔尖不动）
         EnsurePageCanvasRegistry();   // 列表可能被换文档 Reset 清空：先按视觉树补齐，避免新画布不参与武装/多指
+        EnsureOverlayCanvasesRegistered();   // PPT/视频画布不在 PagesScrollViewer 内，单独补登记
         foreach (var canvas in _pageInkCanvases)
         {
             if (canvas is not PageInkCanvas pageCanvas)
@@ -2415,12 +2499,14 @@ public partial class MainWindow : Window
             pageCanvas.Controller.PressureEnabled = _viewModel.InkTool.PressureEnabled;
             pageCanvas.Controller.InkeysSoftPen = inkeysSoftPen;
             pageCanvas.Controller.GrowMs = _viewModel.Settings.TimePenGrowMs;
-            pageCanvas.Controller.HighlighterPressureEnabled = _viewModel.Settings.HighlighterPressureEnabled;
+            pageCanvas.Controller.HighlighterPressureEnabled = IsHighlighterPressureEffective;
             pageCanvas.Controller.SetCollectArmed(armed);
             pageCanvas.Controller.SetShieldArmed(shield);
             // 多指书写全自绘：画笔模式下关闭原生命中管线，全部设备由叠加层自绘并自提交。
             // 必须带工具门：橡皮/选择/形状下不能自绘，否则会边擦边写。
-            bool multiFinger = _viewModel.InkTool.IsMultiFingerInk
+            // 仅 PDF 页面走多指全自绘；PPT/视频画布用原生 InkCanvas + 专用触摸落墨，不能被置成 None 后无人接管。
+            bool multiFinger = IsPdfInkCanvas(pageCanvas)
+                               && _viewModel.InkTool.IsMultiFingerInk
                                && _viewModel.InkTool.ActiveTool == InkToolMode.Pen
                                && _viewModel.InkTool.ShapeDrawMode == 0;
             pageCanvas.Controller.SelfDrawAllDevices = multiFinger;
@@ -2437,8 +2523,10 @@ public partial class MainWindow : Window
             PagesScrollViewer.IsManipulationEnabled = allow;
         foreach (var canvas in _pageInkCanvases)
         {
-            if (canvas.IsManipulationEnabled != allow)
-                canvas.IsManipulationEnabled = allow;
+            // PPT/视频画布在画笔模式下保留触摸输入给 InkCanvas / 专用触摸落墨，不跟随 PDF 多指书写关闭
+            bool canvasAllow = allow || (IsPresentationInkCanvas(canvas) && _viewModel.InkTool.ActiveTool == InkToolMode.Pen);
+            if (canvas.IsManipulationEnabled != canvasAllow)
+                canvas.IsManipulationEnabled = canvasAllow;
         }
     }
 
@@ -3112,6 +3200,11 @@ public partial class MainWindow : Window
             _dirtyThumbPages.Add(changedPage);
             RestartThumbInkRefreshTimer();
         }
+        else if (_pptStrokePageIndex.TryGetValue(strokes, out int pptPage))
+        {
+            // PPT 幻灯片走独立侧车（原来被当作视频截图跳过标脏，导致 PPT 批注无法保存）
+            MarkPptDirty(pptPage);
+        }
         // 选择撤销追踪：笔画级事件订阅（画板 StrokesOnStrokesChanged L216-229 等价，须在回放门之前登记，
         // 回放期间的 Added/Removed 也要完成订阅簿记）
         foreach (var stroke in e.Removed)
@@ -3179,7 +3272,7 @@ public partial class MainWindow : Window
     private void ScheduleAutoDdbClean(object sender, Stroke stroke)
     {
         // 关闭时在调度前直接返回：不分配闭包、不向 Dispatcher 排队，书写热路径零额外开销。
-        if (!_viewModel.Settings.IsAutoDdbClean)
+        if (!IsAutoDdbCleanEffective)
             return;
         if (sender is not InkCanvas canvas || stroke == null)
             return;
@@ -3187,7 +3280,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                if (!_viewModel.Settings.IsAutoDdbClean)
+                if (!IsAutoDdbCleanEffective)
                     return;
                 if (!canvas.Strokes.Contains(stroke))
                     return;
@@ -3232,16 +3325,19 @@ public partial class MainWindow : Window
         {
             _dirtyPdfPages.Clear();
             _dirtyBoardInk = false;
-            return;
         }
-        foreach (var page in _dirtyPdfPages)
-            store.SavePage(page, _viewModel.Pages[page].Strokes, _viewModel.Pages[page].Shapes);   // UI 线程同步序列化（D2）
-        _dirtyPdfPages.Clear();
-        if (_dirtyBoardInk)
+        else
         {
-            _dirtyBoardInk = false;
-            Board.PersistCurrentSlot();   // 当前槽位↔当前画布配对恒正确（D4）
+            foreach (var page in _dirtyPdfPages)
+                store.SavePage(page, _viewModel.Pages[page].Strokes, _viewModel.Pages[page].Shapes);   // UI 线程同步序列化（D2）
+            _dirtyPdfPages.Clear();
+            if (_dirtyBoardInk)
+            {
+                _dirtyBoardInk = false;
+                Board.PersistCurrentSlot();   // 当前槽位↔当前画布配对恒正确（D4）
+            }
         }
+        PersistDirtyPptPages();   // PPT 侧车脏页（PDF 未打开时也要照常落盘）
     }
 
     /// <summary>重启缩略图墨迹刷新的 500ms 去抖（连续书写/擦除合并为一次重渲染）。</summary>

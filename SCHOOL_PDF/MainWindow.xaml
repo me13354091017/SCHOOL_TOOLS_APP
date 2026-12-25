@@ -369,6 +369,11 @@
                                     <ic:FluentIcon Icon="SlidePlay" IconVariant="Regular" FontSize="24"/>
                                 </MenuItem.Icon>
                             </MenuItem>
+                            <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="打开 Word 文档" Click="OpenWord_Click">
+                                <MenuItem.Icon>
+                                    <ic:FluentIcon Icon="DocumentText" IconVariant="Regular" FontSize="24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
                             <MenuItem Style="{StaticResource SubMenuItemStyle}" Header="保存到原 PDF" Click="SaveAnnotationsToPdf_Click">
                                 <MenuItem.Icon>
                                     <ic:FluentIcon Icon="Save" IconVariant="Regular" FontSize="24"/>
@@ -830,6 +835,19 @@
                             </StackPanel>
                         </Button>
 
+                        <Button Click="OpenWord_Click"
+                                ui:ControlHelper.CornerRadius="8"
+                                Width="150" Height="150"
+                                Padding="0" FontSize="16" Cursor="Hand"
+                                Margin="16,0,0,0">
+                            <StackPanel Orientation="Vertical">
+                                <ic:FluentIcon Icon="DocumentText" IconVariant="Regular" FontSize="48"
+                                               HorizontalAlignment="Center"/>
+                                <TextBlock Text="打开 Word" FontSize="16" Margin="0,12,0,0"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
                         <Button Command="{Binding OpenSettingsCommand}"
                                 ui:ControlHelper.CornerRadius="8"
                                 Width="150" Height="150"
@@ -1147,6 +1165,11 @@
                             </Grid>
                         </Grid>
                     </Border>
+                    <!-- 幻灯片切换动画：上一页位图覆盖层（不拦截输入），按 <p:transition> 做淡出/推移/擦除/缩放等切换 -->
+                    <Image x:Name="PptTransitionOldImage"
+                           Margin="16" Stretch="Uniform" IsHitTestVisible="False"
+                           Visibility="Collapsed" RenderTransformOrigin="0.5,0.5"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
                 </Grid>
 
                 <StackPanel x:Name="PptEmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1163,35 +1186,41 @@
                                HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryForegroundBrush}"/>
                 </StackPanel>
 
-                <!-- 下方翻页按钮：上一页 / 页码（点击打开 PPT 预览） / 下一页；位于浮动批注栏正上方 -->
-                <Border x:Name="PptBottomNavBar" Panel.ZIndex="20"
-                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,60"
-                        Background="{DynamicResource FloatBarBackground}"
-                        BorderBrush="{DynamicResource FloatBarBorderBrush}"
-                        BorderThickness="1" CornerRadius="8" Padding="4,2"
-                        Visibility="Collapsed">
-                    <StackPanel Orientation="Horizontal">
-                        <Button x:Name="PptBottomPrevButton" Width="40" Height="36" Padding="0"
-                                Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="上一页"
-                                Click="PptPrev_Click">
-                            <ic:FluentIcon Icon="ChevronLeft" IconVariant="Regular" FontSize="20"
-                                           Foreground="{DynamicResource FloatBarForeground}"/>
-                        </Button>
-                        <Button x:Name="PptBottomPageButton" MinWidth="86" Height="36" Padding="10,0"
+                <!-- PPT 翻页：上一页固定在屏幕左下角、下一页固定在屏幕右下角；页码/预览入口居中位于浮动批注栏上方 -->
+                <Grid x:Name="PptBottomNavBar" Panel.ZIndex="20" Visibility="Collapsed">
+                    <Button x:Name="PptBottomPrevButton" Width="52" Height="52" Padding="0"
+                            HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="24,0,0,24"
+                            ui:ControlHelper.CornerRadius="26"
+                            Background="{DynamicResource FloatBarBackground}"
+                            BorderBrush="{DynamicResource FloatBarBorderBrush}" BorderThickness="1"
+                            Cursor="Hand" ToolTip="上一页" Click="PptPrev_Click">
+                        <ic:FluentIcon Icon="ChevronLeft" IconVariant="Regular" FontSize="22"
+                                       Foreground="{DynamicResource FloatBarForeground}"/>
+                    </Button>
+
+                    <Button x:Name="PptBottomNextButton" Width="52" Height="52" Padding="0"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24"
+                            ui:ControlHelper.CornerRadius="26"
+                            Background="{DynamicResource FloatBarBackground}"
+                            BorderBrush="{DynamicResource FloatBarBorderBrush}" BorderThickness="1"
+                            Cursor="Hand" ToolTip="下一页" Click="PptNext_Click">
+                        <ic:FluentIcon Icon="ChevronRight" IconVariant="Regular" FontSize="22"
+                                       Foreground="{DynamicResource FloatBarForeground}"/>
+                    </Button>
+
+                    <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,64"
+                            Background="{DynamicResource FloatBarBackground}"
+                            BorderBrush="{DynamicResource FloatBarBorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="2">
+                        <Button x:Name="PptBottomPageButton" MinWidth="84" Height="32" Padding="10,0"
                                 Background="Transparent" BorderThickness="0" Cursor="Hand"
                                 ToolTip="点击查看 PPT 预览" Click="PptPageCounter_Click">
                             <TextBlock x:Name="PptBottomPageText" Text="0/0" FontSize="14"
                                        Foreground="{DynamicResource FloatBarForeground}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Button>
-                        <Button x:Name="PptBottomNextButton" Width="40" Height="36" Padding="0"
-                                Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="下一页"
-                                Click="PptNext_Click">
-                            <ic:FluentIcon Icon="ChevronRight" IconVariant="Regular" FontSize="20"
-                                           Foreground="{DynamicResource FloatBarForeground}"/>
-                        </Button>
-                    </StackPanel>
-                </Border>
+                    </Border>
+                </Grid>
             </Grid>
         </Grid>
 

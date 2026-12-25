@@ -27,6 +27,11 @@ public partial class MainWindow
             ShowFloatingTip("当前没有打开 PDF，无法保存到原 PDF", InfoBarSeverity.Warning);
             return;
         }
+        if (_viewModel.IsWordDocument)
+        {
+            ShowFloatingTip("Word 文档的批注自动保存在原文档旁的 .uink 侧车，不会改写原 Word 文件；如需导出请用「另存为 → PDF（含批注）」", InfoBarSeverity.Warning);
+            return;
+        }
         var caption = FindOpeningCaption();
         if (caption != null)
             caption.Text = SavingCaption;

@@ -1,4 +1,6 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace SchoolPdf.Models;
 
@@ -346,4 +348,138 @@ public class AppSettings
     /// <summary>画板设置（2026-11 并入主设置；与 PDF 侧字段互不共享——笔色/粗细等各自独立记忆）。</summary>
     [JsonPropertyName("board")]
     public SchoolPdf.Board.Settings Board { get; set; } = new();
+
+    // ══ 各界面覆盖通用设置 ══
+
+    /// <summary>PDF 阅读/批注界面的专属覆盖（未勾选覆盖的项目跟随通用设置）。</summary>
+    [JsonPropertyName("pdfOverride")]
+    public ModeOverrideSettings PdfOverride { get; set; } = new();
+
+    /// <summary>PPT 放映/批注界面的专属覆盖。</summary>
+    [JsonPropertyName("pptOverride")]
+    public ModeOverrideSettings PptOverride { get; set; } = new();
+
+    /// <summary>视频播放/批注界面的专属覆盖。</summary>
+    [JsonPropertyName("videoOverride")]
+    public ModeOverrideSettings VideoOverride { get; set; } = new();
+
+    /// <summary>Word 文档阅读/批注界面的专属覆盖。</summary>
+    [JsonPropertyName("wordOverride")]
+    public ModeOverrideSettings WordOverride { get; set; } = new();
+
+    /// <summary>按界面键（pdf/ppt/video/word）取覆盖配置；无对应界面时返回 null（走通用设置）。</summary>
+    public ModeOverrideSettings? GetOverride(string? mode) => mode switch
+    {
+        "pdf" => PdfOverride,
+        "ppt" => PptOverride,
+        "video" => VideoOverride,
+        "word" => WordOverride,
+        _ => null
+    };
+
+    public bool EffectiveShowCursor(string? mode) => GetOverride(mode) is { OverrideShowCursor: true } o ? o.ShowCursor : IsShowCursor;
+    public bool EffectiveFitToCurve(string? mode) => GetOverride(mode) is { OverrideFitToCurve: true } o ? o.FitToCurve : IsFitToCurve;
+    public int EffectiveInkStyle(string? mode) => GetOverride(mode) is { OverrideInkStyle: true } o ? Math.Clamp(o.InkStyle, 0, 3) : Math.Clamp(InkStyle, 0, 3);
+    public bool EffectiveInkToShapeEnabled(string? mode) => GetOverride(mode) is { OverrideInkToShapeEnabled: true } o ? o.InkToShapeEnabled : IsInkToShapeEnabled;
+    public bool EffectivePauseInkToShapeEnabled(string? mode) => GetOverride(mode) is { OverridePauseInkToShapeEnabled: true } o ? o.PauseInkToShapeEnabled : IsPauseInkToShapeEnabled;
+    public bool EffectiveHighlighterPressureEnabled(string? mode) => GetOverride(mode) is { OverrideHighlighterPressureEnabled: true } o ? o.HighlighterPressureEnabled : HighlighterPressureEnabled;
+    public bool EffectiveBrushInkStyleEnabled(string? mode) => GetOverride(mode) is { OverrideBrushInkStyleEnabled: true } o ? o.BrushInkStyleEnabled : BrushInkStyleEnabled;
+    public bool EffectiveHighlighterInkStyleEnabled(string? mode) => GetOverride(mode) is { OverrideHighlighterInkStyleEnabled: true } o ? o.HighlighterInkStyleEnabled : HighlighterInkStyleEnabled;
+    public bool EffectiveAutoDdbClean(string? mode) => GetOverride(mode) is { OverrideAutoDdbClean: true } o ? o.AutoDdbClean : IsAutoDdbClean;
+    public bool EffectiveAutoSaveInk(string? mode) => GetOverride(mode) is { OverrideAutoSaveInk: true } o ? o.AutoSaveInk : IsAutoSaveInk;
+}
+
+/// <summary>单个界面（PDF / PPT / 视频 / Word）对通用墨迹设置的覆盖项。
+/// 每个设置都有独立的「是否覆盖」布尔：只有勾选覆盖时才采用这里保存的值，否则实时跟随通用设置。</summary>
+public sealed class ModeOverrideSettings : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private bool SetField<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+            return false;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        return true;
+    }
+
+    private bool _overrideAutoSaveInk;
+    private bool _autoSaveInk = true;
+    public bool OverrideAutoSaveInk { get => _overrideAutoSaveInk; set => SetField(ref _overrideAutoSaveInk, value); }
+    public bool AutoSaveInk { get => _autoSaveInk; set => SetField(ref _autoSaveInk, value); }
+
+    private bool _overrideShowCursor;
+    private bool _showCursor;
+    public bool OverrideShowCursor { get => _overrideShowCursor; set => SetField(ref _overrideShowCursor, value); }
+    public bool ShowCursor { get => _showCursor; set => SetField(ref _showCursor, value); }
+
+    private bool _overrideFitToCurve;
+    private bool _fitToCurve = true;
+    public bool OverrideFitToCurve { get => _overrideFitToCurve; set => SetField(ref _overrideFitToCurve, value); }
+    public bool FitToCurve { get => _fitToCurve; set => SetField(ref _fitToCurve, value); }
+
+    private bool _overrideInkStyle;
+    private int _inkStyle = 3;
+    public bool OverrideInkStyle { get => _overrideInkStyle; set => SetField(ref _overrideInkStyle, value); }
+    public int InkStyle
+    {
+        get => _inkStyle;
+        set { if (SetField(ref _inkStyle, Math.Clamp(value, 0, 3))) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InkStyleIndex))); }
+    }
+    /// <summary>笔锋下拉索引（0=时间笔锋(3)、1=点集笔锋(0)、2=速率笔锋(1)、3=关闭笔锋(2)），与通用设置下拉一致。</summary>
+    [JsonIgnore]
+    public int InkStyleIndex
+    {
+        get => _inkStyle switch { 3 => 0, 0 => 1, 1 => 2, 2 => 3, _ => 0 };
+        set => InkStyle = value switch { 0 => 3, 1 => 0, 2 => 1, 3 => 2, _ => 3 };
+    }
+
+    private bool _overrideInkToShapeEnabled;
+    private bool _inkToShapeEnabled;
+    public bool OverrideInkToShapeEnabled { get => _overrideInkToShapeEnabled; set => SetField(ref _overrideInkToShapeEnabled, value); }
+    public bool InkToShapeEnabled { get => _inkToShapeEnabled; set => SetField(ref _inkToShapeEnabled, value); }
+
+    private bool _overridePauseInkToShapeEnabled;
+    private bool _pauseInkToShapeEnabled = true;
+    public bool OverridePauseInkToShapeEnabled { get => _overridePauseInkToShapeEnabled; set => SetField(ref _overridePauseInkToShapeEnabled, value); }
+    public bool PauseInkToShapeEnabled { get => _pauseInkToShapeEnabled; set => SetField(ref _pauseInkToShapeEnabled, value); }
+
+    private bool _overrideHighlighterPressureEnabled;
+    private bool _highlighterPressureEnabled;
+    public bool OverrideHighlighterPressureEnabled { get => _overrideHighlighterPressureEnabled; set => SetField(ref _overrideHighlighterPressureEnabled, value); }
+    public bool HighlighterPressureEnabled { get => _highlighterPressureEnabled; set => SetField(ref _highlighterPressureEnabled, value); }
+
+    private bool _overrideBrushInkStyleEnabled;
+    private bool _brushInkStyleEnabled = true;
+    public bool OverrideBrushInkStyleEnabled { get => _overrideBrushInkStyleEnabled; set => SetField(ref _overrideBrushInkStyleEnabled, value); }
+    public bool BrushInkStyleEnabled { get => _brushInkStyleEnabled; set => SetField(ref _brushInkStyleEnabled, value); }
+
+    private bool _overrideHighlighterInkStyleEnabled;
+    private bool _highlighterInkStyleEnabled = true;
+    public bool OverrideHighlighterInkStyleEnabled { get => _overrideHighlighterInkStyleEnabled; set => SetField(ref _overrideHighlighterInkStyleEnabled, value); }
+    public bool HighlighterInkStyleEnabled { get => _highlighterInkStyleEnabled; set => SetField(ref _highlighterInkStyleEnabled, value); }
+
+    private bool _overrideAutoDdbClean;
+    private bool _autoDdbClean = true;
+    public bool OverrideAutoDdbClean { get => _overrideAutoDdbClean; set => SetField(ref _overrideAutoDdbClean, value); }
+    public bool AutoDdbClean { get => _autoDdbClean; set => SetField(ref _autoDdbClean, value); }
+
+    /// <summary>勾选「覆盖」时把当前通用设置的值拷进本覆盖项，避免首次启用时行为跳变。</summary>
+    public void CopyFromGeneral(AppSettings general, string property)
+    {
+        switch (property)
+        {
+            case nameof(AutoSaveInk): AutoSaveInk = general.IsAutoSaveInk; break;
+            case nameof(ShowCursor): ShowCursor = general.IsShowCursor; break;
+            case nameof(FitToCurve): FitToCurve = general.IsFitToCurve; break;
+            case nameof(InkStyle): InkStyle = general.InkStyle; break;
+            case nameof(InkToShapeEnabled): InkToShapeEnabled = general.IsInkToShapeEnabled; break;
+            case nameof(PauseInkToShapeEnabled): PauseInkToShapeEnabled = general.IsPauseInkToShapeEnabled; break;
+            case nameof(HighlighterPressureEnabled): HighlighterPressureEnabled = general.HighlighterPressureEnabled; break;
+            case nameof(BrushInkStyleEnabled): BrushInkStyleEnabled = general.BrushInkStyleEnabled; break;
+            case nameof(HighlighterInkStyleEnabled): HighlighterInkStyleEnabled = general.HighlighterInkStyleEnabled; break;
+            case nameof(AutoDdbClean): AutoDdbClean = general.IsAutoDdbClean; break;
+        }
+    }
 }

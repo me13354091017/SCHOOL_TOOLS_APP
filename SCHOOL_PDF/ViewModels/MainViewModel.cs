@@ -186,6 +186,39 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     /// <summary>应用设置（加载自用户数据目录 Settings.json，由设置面板绑定修改）。</summary>
     public AppSettings Settings { get; }
 
+    /// <summary>当前界面（PDF / PPT / 视频 / Word）的墨迹覆盖设置变更后触发，供主窗口刷新画笔状态。</summary>
+    public event Action? InterfaceOverridesChanged;
+
+    /// <summary>当前界面键：ppt/video/word/pdf（主页或 PDF 阅读器按 pdf 处理）。</summary>
+    public string CurrentInkMode
+    {
+        get
+        {
+            if (IsPptWorkspaceVisible) return "ppt";
+            if (IsVideoWorkspaceVisible) return "video";
+            if (_wordSourcePath != null) return "word";
+            return "pdf";
+        }
+    }
+
+    private string? _wordSourcePath;
+    /// <summary>当前打开的文档来自 Word 原文件时记录其完整路径（侧车键与原文件保护用）；普通 PDF 为 null。</summary>
+    public string? WordSourcePath => _wordSourcePath;
+    public bool IsWordDocument => _wordSourcePath != null;
+
+    /// <summary>把「通用设置 + 当前界面覆盖」解析后的有效值灌入 InkTool（光标/平滑/笔锋/墨迹纠正/笔尖样式）。</summary>
+    public void RefreshInterfaceOverrides()
+    {
+        string mode = CurrentInkMode;
+        InkTool.ShowPenCursor = Settings.EffectiveShowCursor(mode);
+        InkTool.FitToCurve = Settings.EffectiveFitToCurve(mode);
+        InkTool.InkStyle = Settings.EffectiveInkStyle(mode);
+        InkTool.IsInkToShapeEnabled = Settings.EffectiveInkToShapeEnabled(mode);
+        InkTool.BrushInkStyleEnabled = Settings.EffectiveBrushInkStyleEnabled(mode);
+        InkTool.HighlighterInkStyleEnabled = Settings.EffectiveHighlighterInkStyleEnabled(mode);
+        InterfaceOverridesChanged?.Invoke();
+    }
+
     /// <summary>当前打开的 PDF 完整路径（无文档时为 null）。供“上次关闭位置”记忆使用。</summary>
     public string? DocumentPath => _pdf.DocumentPath;
 
@@ -311,6 +344,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         IsSettingsVisible = false;
         VideoFileName = fileName;
         IsVideoWorkspaceVisible = true;
+        RefreshInterfaceOverrides();
     }
 
     public void ExitVideoWorkspace()
@@ -320,6 +354,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         IsVideoWorkspaceVisible = false;
         VideoFileName = string.Empty;
         VideoAnnotationScale = 1.0;
+        RefreshInterfaceOverrides();
     }
 
     // ══ PPT 放映与批注 ══
@@ -351,7 +386,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    /// <summary>PPT 放映各页（每页一张幻灯片位图 + 独立墨迹批注；仅当前会话，不写侧车）。</summary>
+    /// <summary>PPT 放映各页（每页一张幻灯片位图 + 独立墨迹批注；开启自动保存时写入原 PPT 旁的 .uink 侧车）。</summary>
     public ObservableCollection<PageModel> PptSlides { get; } = new();
 
     private PageModel? _currentPptSlide;
@@ -386,6 +421,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         IsSettingsVisible = false;
         PptFileName = fileName;
         IsPptWorkspaceVisible = true;
+        RefreshInterfaceOverrides();
     }
 
     public void ExitPptWorkspace()
@@ -395,6 +431,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         IsPptWorkspaceVisible = false;
         PptFileName = string.Empty;
         PptAnnotationScale = 1.0;
+        RefreshInterfaceOverrides();
     }
 
     private bool _isOpenOpeningPdf;
@@ -418,6 +455,13 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         get => string.IsNullOrEmpty(_openProgressText) ? "正在打开" : _openProgressText;
         private set => SetField(ref _openProgressText, value);
+    }
+
+    /// <summary>打开/转换阶段临时显示加载文案（传 null 清空回默认）。</summary>
+    internal void SetOpenProgressMessage(string? text)
+    {
+        _openProgressText = text ?? string.Empty;
+        OnPropertyChanged(nameof(OpenProgressText));
     }
 
     /// <summary>后台预热是否仍在进行（加载页已撤但剩余页还在预热）；冒烟自检用来等待整份预热收尾。</summary>
@@ -884,6 +928,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         OpenSettingsCommand = new RelayCommand(() => OpenSettings(
             IsPptWorkspaceVisible ? "ppt"
             : IsVideoWorkspaceVisible ? "video"
+            : IsWordDocument ? "word"
             : HasPdf ? "pdfbar"
             : "writing"));
         CloseSettingsCommand = new RelayCommand(() => IsSettingsVisible = false);
@@ -896,6 +941,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         InkTool.FitToCurve = Settings.IsFitToCurve;
         InkTool.IsUselightThemeColor = Settings.UseLightThemeColor;
         InkTool.LoadFromSettings(Settings);
+        RefreshInterfaceOverrides();   // 启动即叠加通用 + 当前界面覆盖设置
     }
 
     /// <summary>另存为带批注的 PDF（不改原文件）。返回写入页数。</summary>
@@ -1037,6 +1083,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         if (!HasPdf || Pages.Count == 0)
             return 0;
+        if (IsWordDocument)
+            throw new InvalidOperationException("Word 文档的批注保存在原文档旁的 .uink 侧车中，不能写回原 Word 文件；请使用「另存为 → PDF（含批注）」导出。");
 
         string path = _pdf.DocumentPath ?? throw new InvalidOperationException("没有打开的 PDF 文件。");
         string? password = _pdf.DocumentPassword;
@@ -1089,6 +1137,72 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         finally
         {
             IsOpeningPdf = false;
+        }
+    }
+
+    /// <summary>打开 Word 文档：先转换/排版为缓存 PDF（不改原文件），再走 PDF 阅读器 + 原 Word 路径侧车。</summary>
+    internal async Task OpenWordFile(string path)
+    {
+        if (!File.Exists(path))
+        {
+            await ShowOpenFailedDialog(path, "找不到该 Word 文档。");
+            return;
+        }
+        string fullPath = Path.GetFullPath(path);
+        string ext = Path.GetExtension(fullPath);
+        if (!ext.Equals(".docx", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".doc", StringComparison.OrdinalIgnoreCase))
+        {
+            await ShowOpenFailedDialog(fullPath, "仅支持打开 .docx 与 .doc 格式的 Word 文档。");
+            return;
+        }
+        IsOpeningPdf = true;
+        SetOpenProgressMessage("正在转换 Word 文档…");
+        try
+        {
+            var info = new FileInfo(fullPath);
+            string cacheDir = Path.Combine(AppDataPaths.DataDirectory, "WordCache");
+            Directory.CreateDirectory(cacheDir);
+            string key = System.Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(fullPath.ToLowerInvariant())))[..16];
+            string cachedPdf = Path.Combine(cacheDir, $"{key}-{info.Length}-{info.LastWriteTimeUtc.Ticks}.pdf");
+            if (!File.Exists(cachedPdf))
+            {
+                byte[] pdfBytes = await Task.Run(() => Features.Conversion.Office.OfficeConversion.ToPdf(fullPath));
+                string temp = cachedPdf + ".tmp-" + Guid.NewGuid().ToString("N");
+                await File.WriteAllBytesAsync(temp, pdfBytes);
+                File.Move(temp, cachedPdf, overwrite: true);
+                try
+                {
+                    foreach (var old in Directory.EnumerateFiles(cacheDir, "*.pdf"))
+                    {
+                        if (!string.Equals(old, cachedPdf, StringComparison.OrdinalIgnoreCase)
+                            && File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-30))
+                            File.Delete(old);
+                    }
+                }
+                catch { /* 旧缓存清理失败不影响打开 */ }
+            }
+            SetOpenProgressMessage(null);
+            await OpenPdfFile(cachedPdf, displayName: Path.GetFileName(fullPath), inkStorePath: fullPath, wordSourcePath: fullPath);
+        }
+        catch (Features.Conversion.Office.OfficeNotInstalledException)
+        {
+            IsOpeningPdf = false;
+            SetOpenProgressMessage(null);
+            await ShowOpenFailedDialog(fullPath, "打开 .doc 需要本机已安装 Microsoft Word；也可以先在 Word 中另存为 .docx 后再打开。");
+        }
+        catch (Features.Conversion.Office.OfficeConversionTimeoutException)
+        {
+            IsOpeningPdf = false;
+            SetOpenProgressMessage(null);
+            await ShowOpenFailedDialog(fullPath, "Word 文档转换超时，请检查文档是否被占用或卡在弹窗后重试。");
+        }
+        catch (Exception ex)
+        {
+            App.Log("OpenWordFile", ex);
+            IsOpeningPdf = false;
+            SetOpenProgressMessage(null);
+            await ShowOpenFailedDialog(fullPath, "无法打开该 Word 文档：" + ex.Message);
         }
     }
 
@@ -1288,8 +1402,9 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     /// <summary>打开指定路径的 PDF（对话框选择与启动参数带入共用）。</summary>
     internal async Task OpenPdfFile(string path, string? password = null, string? displayName = null,
-        string? inkStorePath = null, bool disableSidecar = false)
+        string? inkStorePath = null, bool disableSidecar = false, string? wordSourcePath = null)
     {
+        _wordSourcePath = string.IsNullOrWhiteSpace(wordSourcePath) ? null : Path.GetFullPath(wordSourcePath);
         // 普通 PDF 打开/重新载入会脱离原 UInk 逻辑文件；若来自 OpenUInkFile，调用方在其返回后会重新设置来源。
         CurrentUInkSourcePath = null;
         CurrentUInkNeedsSaveAs = false;
@@ -1316,7 +1431,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             ? PdfViewMemoryService.TryLoadViewState(path)
             : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Task<Dictionary<string, string>?>? quickSidecarTask = null;
-        if (keepState == null && fastViewState.Count == 0 && Settings.IsAutoSaveInk && !disableSidecar)
+        bool autoSaveSetting = Settings.EffectiveAutoSaveInk(_wordSourcePath != null ? "word" : "pdf");
+        if (keepState == null && fastViewState.Count == 0 && autoSaveSetting && !disableSidecar)
             quickSidecarTask = Task.Run(() => InkStoreService.TryReadQuickViewState(path));
         IReadOnlyDictionary<string, string> initialViewState = keepState ?? fastViewState;
         var firstScreenSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1338,7 +1454,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             try { _isBigDocument = new FileInfo(path).Length >= LargeFileBytes; } catch { /* 取不到大小按普通文件处理 */ }
             _prefetchPages = _isBigDocument ? PagePrefetchPagesBigFile : PagePrefetchPages;
             // 关闭"自动保存"= 完全停用：不建库不恢复（E1）；打开 .uink 时也禁用侧车保存（避免在旁边生成/写入侧车）
-            bool autoSave = Settings.IsAutoSaveInk && !disableSidecar;
+            bool autoSave = autoSaveSetting && !disableSidecar;
 
             // 侧车（算内容哈希、定位/迁移、整份解析）不放在首屏关键路径上（借鉴 ViewPDF）：先只记路径，
             // 等首屏页位图就绪后再在后台打开侧车，避免大 PDF 首屏被整份哈希抢占磁盘/CPU。
@@ -1795,6 +1911,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         InkTool.IsStrokeEraser = Settings.EraserModeByStrokeSetting;   // 橡皮模式（面积擦/墨迹擦）
         InkTool.IsUselightThemeColor = Settings.UseLightThemeColor;
         InkTool.LoadFromSettings(Settings);   // 装入各类型记忆并按记忆页签装入活动值
+        RefreshInterfaceOverrides();           // 再叠加当前界面（PDF / Word / PPT / 视频）的覆盖项
     }
 
     /// <summary>打开预热：先渲染“上次关闭时所在的页面”，随后按上下各 18 页展开预取；

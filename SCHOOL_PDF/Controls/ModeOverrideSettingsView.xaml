@@ -1,0 +1,167 @@
+<UserControl x:Class="SchoolPdf.Controls.ModeOverrideSettingsView"
+             x:Name="Root"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+             xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </UserControl.Resources>
+    <ikw:SimpleStackPanel Spacing="4" Margin="0,0,24,24">
+        <ui:SettingsCard Header="覆盖通用设置"
+                         Description="勾选某一项的「覆盖」后，当前界面（PDF / PPT / 视频 / Word）使用本页单独设置的开关与笔锋；取消勾选则跟随「通用设置」。首次勾选会自动复制通用设置的当前值，避免行为跳变。"
+                         IsEnabled="False">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="Options" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="自动保存墨迹（侧车）"
+                         Description="关闭后当前界面不读取、不写入 .uink 侧车；仅影响当前界面，不改通用设置。"
+                         Visibility="{Binding ShowAutoSave, ElementName=Root, Converter={StaticResource BoolToVis}}">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="SaveArrowRight" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="AutoSaveInk"
+                          IsChecked="{Binding Mode.OverrideAutoSaveInk, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.AutoSaveInk, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideAutoSaveInk, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="显示画笔光标" Description="覆盖后当前界面单独控制是否显示画笔光标。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="Cursor" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="ShowCursor"
+                          IsChecked="{Binding Mode.OverrideShowCursor, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.ShowCursor, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideShowCursor, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="墨迹平滑" Description="覆盖后当前界面单独决定是否启用贝塞尔曲线平滑。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="ShapeOrganic" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="FitToCurve"
+                          IsChecked="{Binding Mode.OverrideFitToCurve, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.FitToCurve, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideFitToCurve, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="笔锋样式" Description="覆盖后当前界面单独选择笔锋样式。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="Pen" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="InkStyle"
+                          IsChecked="{Binding Mode.OverrideInkStyle, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ComboBox MinWidth="130" VerticalAlignment="Center"
+                          IsEnabled="{Binding Mode.OverrideInkStyle, ElementName=Root}"
+                          SelectedIndex="{Binding Mode.InkStyleIndex, ElementName=Root, Mode=TwoWay}">
+                    <ComboBoxItem Content="时间笔锋"/>
+                    <ComboBoxItem Content="点集笔锋"/>
+                    <ComboBoxItem Content="速率笔锋"/>
+                    <ComboBoxItem Content="关闭笔锋"/>
+                </ComboBox>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="墨迹转形状" Description="覆盖后当前界面单独决定笔画结束时是否自动识别为形状。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="PenSparkle" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="InkToShapeEnabled"
+                          IsChecked="{Binding Mode.OverrideInkToShapeEnabled, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.InkToShapeEnabled, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideInkToShapeEnabled, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="停顿强制识别" Description="覆盖后当前界面单独控制停顿后是否强制把墨迹识别为形状。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="Timer" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="PauseInkToShapeEnabled"
+                          IsChecked="{Binding Mode.OverridePauseInkToShapeEnabled, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.PauseInkToShapeEnabled, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverridePauseInkToShapeEnabled, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="荧光笔压力感应" Description="覆盖后当前界面单独决定荧光笔是否随压力改变粗细。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="Highlight" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="HighlighterPressureEnabled"
+                          IsChecked="{Binding Mode.OverrideHighlighterPressureEnabled, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.HighlighterPressureEnabled, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideHighlighterPressureEnabled, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="毛笔样式" Description="覆盖后当前界面单独启用中国传统毛笔墨迹样式。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="CalligraphyPenError" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="BrushInkStyleEnabled"
+                          IsChecked="{Binding Mode.OverrideBrushInkStyleEnabled, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.BrushInkStyleEnabled, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideBrushInkStyleEnabled, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="荧光笔墨迹样式" Description="覆盖后当前界面单独启用荧光笔墨迹样式。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="CircleHighlight" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="HighlighterInkStyleEnabled"
+                          IsChecked="{Binding Mode.OverrideHighlighterInkStyleEnabled, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.HighlighterInkStyleEnabled, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideHighlighterInkStyleEnabled, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+
+        <ui:SettingsCard Header="DDB 误迹自动清理" Description="覆盖后当前界面单独决定是否自动清理 DDB 误触产生的误迹。">
+            <ui:SettingsCard.HeaderIcon>
+                <ic:FluentIcon Icon="DeleteLines" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
+            </ui:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="覆盖" Margin="0,0,12,0" VerticalAlignment="Center" Tag="AutoDdbClean"
+                          IsChecked="{Binding Mode.OverrideAutoDdbClean, ElementName=Root, Mode=TwoWay}"
+                          Checked="OverrideCheckBox_Checked"/>
+                <ui:ToggleSwitch IsOn="{Binding Mode.AutoDdbClean, ElementName=Root, Mode=TwoWay}"
+                                 IsEnabled="{Binding Mode.OverrideAutoDdbClean, ElementName=Root}"
+                                 OffContent="关" OnContent="开"/>
+            </StackPanel>
+        </ui:SettingsCard>
+    </ikw:SimpleStackPanel>
+</UserControl>
