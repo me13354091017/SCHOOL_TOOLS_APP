@@ -1394,7 +1394,7 @@
                             </ui:SettingsCard>
 
                             <ui:SettingsCard Header="选择更新通道"
-                                             Description="稳定通道只获取正式版；测试通道获取本仓库的 Pre-release 测试版（如 1.0.1-beta.1）">
+                                             Description="稳定通道只获取正式版；测试通道获取本仓库的 Pre-release 测试版（如 1.0.1-beta.2）">
                                 <ui:SettingsCard.HeaderIcon>
                                     <ic:FluentIcon Icon="Channel" IconVariant="Regular" IconSize="Resizable" FontSize="36"/>
                                 </ui:SettingsCard.HeaderIcon>

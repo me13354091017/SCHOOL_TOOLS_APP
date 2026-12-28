@@ -4,10 +4,10 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4)
-![Version](https://img.shields.io/badge/version-v1.0.1--beta.1-2ea44f)
+![Version](https://img.shields.io/badge/version-v1.0.1--beta.2-2ea44f)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-SCHOOL_TOOLS 是基于 [SCHOOL_TOOLS_PDF](https://github.com/me13354091017/SCHOOL_TOOLS_PDF) 课堂应用拆分出的独立仓库，应用名称、安装器、数据目录与更新源统一为 `SCHOOL_TOOLS`；应用内更新检查、反馈与项目主页链接均指向新仓库 `SCHOOL_TOOLS_APP`。首个测试版为 `1.0.0-beta.1`，当前测试版为 `1.0.1-beta.1`。
+SCHOOL_TOOLS 是基于 [SCHOOL_TOOLS_PDF](https://github.com/me13354091017/SCHOOL_TOOLS_PDF) 课堂应用拆分出的独立仓库，应用名称、安装器、数据目录与更新源统一为 `SCHOOL_TOOLS`；应用内更新检查、反馈与项目主页链接均指向新仓库 `SCHOOL_TOOLS_APP`。首个测试版为 `1.0.0-beta.1`，当前测试版为 `1.0.1-beta.2`。
 
 - 应用内设置分为 **通用设置 / PDF 设置 / PPT 设置 / 视频设置 / Word 文档设置** 五个顶级分类，每个分类下再分子栏目；PDF / PPT / 视频 / Word 可通过「覆盖通用设置」单独覆盖光标、平滑、笔锋、墨迹纠正、荧光笔压力、毛笔样式、自动保存等通用项。
 - 各文件类型在对应设置页提供「设为默认打开方式」：PDF（含 .uink）、PPT、视频、Word 文档。
@@ -68,7 +68,7 @@ dotnet build SCHOOL_PDF/SCHOOL_TOOLS.csproj -c Release
 dotnet run --project SCHOOL_PDF/SCHOOL_TOOLS.csproj
 ```
 
-安装包使用 Inno Setup 构建，脚本为 `SCHOOL_PDF/installer.iss`。测试版版本号为正式版 +0.0.1 并追加 `-beta.N` 后缀（正式 `1.0.0` → 测试 `1.0.1-beta.1`）；新应用首个测试版为 `1.0.0-beta.1`，本轮为 `1.0.1-beta.1`。
+安装包使用 Inno Setup 构建，脚本为 `SCHOOL_PDF/installer.iss`。测试版版本号为正式版 +0.0.1 并追加 `-beta.N` 后缀（正式 `1.0.0` → 测试 `1.0.1-beta.1`）；新应用首个测试版为 `1.0.0-beta.1`，本轮为 `1.0.1-beta.2`。
 
 ## 仓库结构
 

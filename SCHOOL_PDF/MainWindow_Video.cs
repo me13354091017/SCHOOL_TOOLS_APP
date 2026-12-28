@@ -121,6 +121,7 @@ public partial class MainWindow
         _videoTimer.Start();
         try
         {
+            Controls.VideoSurface.SetScrubbing(_videoPlayer, true);
             _videoPlayer.Open(new Uri(path, UriKind.Absolute));
         }
         catch (Exception ex)
@@ -159,6 +160,8 @@ public partial class MainWindow
         if (_videoClosing)
             return;
         VideoEmptyIcon.Visibility = Visibility.Collapsed;
+        // 刚打开时处于暂停态，开启 Scrubbing 以便进度条定位/截屏即时刷新。
+        Controls.VideoSurface.SetScrubbing(_videoPlayer, true);
         if (_videoPlayer.NaturalDuration.HasTimeSpan)
         {
             double seconds = Math.Max(0.001, _videoPlayer.NaturalDuration.TimeSpan.TotalSeconds);
@@ -191,6 +194,7 @@ public partial class MainWindow
             return;
         _videoIsPlaying = false;
         _videoPendingPlay = false;
+        Controls.VideoSurface.SetScrubbing(_videoPlayer, true);
         UpdateVideoPlayUi();
         UpdateVideoPositionUi();
     }
@@ -255,9 +259,20 @@ public partial class MainWindow
     {
         if (_videoPath == null)
             return;
+        // 播放期间关闭 Scrubbing：该选项会强制解码器按帧回传静止画面，正常播放时会明显拖慢帧率。
+        Controls.VideoSurface.SetScrubbing(_videoPlayer, false);
+        VideoSurface.Refresh();
         _videoPlayer.Play();
         _videoIsPlaying = true;
         UpdateVideoPlayUi();
+    }
+
+    /// <summary>暂停并恢复暂停帧刷新（拖动进度、截取画面都需要当前帧更新）。</summary>
+    private void PauseVideoPlayback()
+    {
+        try { _videoPlayer.Pause(); } catch { }
+        Controls.VideoSurface.SetScrubbing(_videoPlayer, true);
+        _videoIsPlaying = false;
     }
 
     private void VideoPlayPause_Click(object sender, RoutedEventArgs e)
@@ -268,8 +283,7 @@ public partial class MainWindow
             return;
         if (_videoIsPlaying)
         {
-            _videoPlayer.Pause();
-            _videoIsPlaying = false;
+            PauseVideoPlayback();
         }
         else
         {
@@ -365,9 +379,13 @@ public partial class MainWindow
         }
         if (_videoIsPlaying)
         {
-            _videoPlayer.Pause();
-            _videoIsPlaying = false;
+            PauseVideoPlayback();
             UpdateVideoPlayUi();
+        }
+        else
+        {
+            // 本来就是暂停状态：确保暂停帧刷新开启，截屏前能拿到最新画面。
+            Controls.VideoSurface.SetScrubbing(_videoPlayer, true);
         }
         // 先把播放中的在绘墨迹落进实时批注页，随截屏一起带入截图批注。
         try { VideoPlaybackInkCanvas.CommitPendingForSave(); } catch { }

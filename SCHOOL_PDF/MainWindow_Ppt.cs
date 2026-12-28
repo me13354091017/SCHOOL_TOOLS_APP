@@ -1857,6 +1857,7 @@ public partial class MainWindow
         if (!visual.HasPlayableMedia)
             return;
 
+        VideoSurface.SetScrubbing(player, true);
         player.MediaOpened += (_, _) => PptMedia_Opened(visual);
         player.MediaEnded += (_, _) => PptMedia_Ended(visual);
         player.MediaFailed += (_, args) => PptMedia_Failed(visual, args);
@@ -1889,6 +1890,7 @@ public partial class MainWindow
             return;
         visual.Playing = false;
         visual.Ended = true;
+        VideoSurface.SetScrubbing(visual.Player, true);
         if (visual.Layer.Loop)
         {
             try { visual.Player.Position = TimeSpan.Zero; } catch { }
@@ -1937,6 +1939,9 @@ public partial class MainWindow
             }
             visual.Surface.Visibility = Visibility.Visible;
             visual.Poster.Visibility = Visibility.Collapsed;
+            // 播放期间关闭 Scrubbing（暂停帧刷新会拖慢正常播放），并同步视频绘制矩形。
+            VideoSurface.SetScrubbing(visual.Player, false);
+            visual.Surface.Refresh();
             visual.Player.Play();
             visual.Playing = true;
         }
@@ -1953,6 +1958,7 @@ public partial class MainWindow
         if (visual.Closed || !visual.Opened)
             return;
         try { visual.Player.Pause(); } catch { }
+        VideoSurface.SetScrubbing(visual.Player, true);
         visual.Playing = false;
     }
 
